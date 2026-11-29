@@ -1,4 +1,4 @@
-developper plus le module logistique on doit voir toutes les tricycle disponible et en mouvement, voit les tickets de bus vendus pour chaque compagnie(les détails: le nom de passager, l'heure, la date etc... 2 module resource on doit voir toutes les utilisateurs connecter sur l'apps ses mouvements, et etre capable de s'inscrire un chauffeurs de lui donner un ID pour ce connecter 3 Module finance on doit voir les finances de l'apps et voir toutes les rapports technique, finance, administrative : import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 
 import { io, Socket } from 'socket.io-client';
 

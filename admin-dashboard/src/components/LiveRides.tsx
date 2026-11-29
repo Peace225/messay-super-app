@@ -14,7 +14,7 @@ interface Ride {
 
 export default function LiveRides() {
   const [rides, setRides] = useState<Ride[]>([]);
-  const [socket, setSocket] = useState<Socket | null>(null);
+  const [, setSocket] = useState<Socket | null>(null);
 
   useEffect(() => {
     const newSocket = io('http://192.168.1.73:3000', {

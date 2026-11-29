@@ -30,7 +30,6 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config;
 
     // 1. Si le serveur ne répond pas (ERR_CONNECTION_REFUSED)
     if (!error.response) {

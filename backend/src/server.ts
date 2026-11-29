@@ -1,3 +1,4 @@
+import adminCompaniesRouter from './routes/adminCompanies.routes';
 import 'dotenv/config';
 import express, {
   type Application,
@@ -376,6 +377,7 @@ app.use('/api/interurbain', interurbainCatalogueRouter);
 // Monter AVANT le routeur général /api et les gestionnaires 404 / erreurs.
 app.use('/api/push', pushDevicesRouter);
 // Routes principales du backend.
+app.use('/api/admin/companies', adminCompaniesRouter);
 app.use('/api', routes);
 
 // ============================================================

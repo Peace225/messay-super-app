@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import AccessGovernanceCard from '../components/AccessGovernanceCard';
 import type { LucideIcon } from 'lucide-react';
 import {
   Activity,
@@ -216,7 +217,7 @@ export default function SuperAdminDashboard({
         }
 
         const response = await fetch(
-          `${(import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000/api').replace(/\/+$/, '')}/admin/transport/stats`,
+          `${(apiBaseUrl || import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://messay-api.onrender.com/api' : 'http://127.0.0.1:5000/api')).replace(/\/+$/, '')}/admin/transport/stats`,
           {
             method: 'GET',
             headers: {
@@ -360,16 +361,7 @@ export default function SuperAdminDashboard({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6" aria-labelledby="security-title">
-        <h3 id="security-title" className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-          <ShieldCheck size={20} className="text-orange-500" aria-hidden="true" /> Séparation des accès
-        </h3>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
-          Le Super Admin utilise un compte Prisma avec rôle <code>ADMIN</code> et un JWT MESSAY.
-          Les directions, chefs de gare et agents utilisent leurs propres autorisations côté Dashboard Compagnie.
-          Chaque endpoint doit contrôler la session, le rôle et le périmètre demandé ; les liens de cette page ne constituent pas une autorisation.
-        </p>
-      </section>
+      <AccessGovernanceCard />
     </div>
   );
 }

@@ -8,7 +8,7 @@
  * IMPORTANT : le layout ne gère pas l'authentification ; protéger les
  * routes via un contrôle backend du JWT et du rôle Prisma ADMIN.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, LogOut, ShieldCheck } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
@@ -60,6 +60,8 @@ export default function SuperAdminLayout({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const title = useMemo(() => pageTitle(pathname), [pathname]);
+  const [collapsed, setCollapsed] = useState(false);
+  const sidebarStyle = { '--messay-sidebar-width': collapsed ? '80px' : '288px' } as CSSProperties;
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
@@ -80,7 +82,7 @@ export default function SuperAdminLayout({
   }, [loggingOut, navigate, onLogout]);
 
   return (
-    <div className="min-h-screen bg-[#F5F7FB] text-slate-900">
+    <div className="min-h-screen bg-[#F5F7FB] text-slate-900" style={sidebarStyle}>
       <a
         href="#contenu-admin"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-white focus:p-3"
@@ -89,10 +91,10 @@ export default function SuperAdminLayout({
       </a>
 
       {/* Sidebar possède déjà un <aside> fixe et son menu mobile. */}
-      <Sidebar />
+      <Sidebar collapsed={collapsed} onCollapsedChange={setCollapsed} />
 
       {/* La largeur lg:pl-72 correspond au w-72 de Sidebar.tsx. */}
-      <div className="min-h-screen lg:pl-72">
+      <div className="min-h-screen min-w-0 lg:pl-[var(--messay-sidebar-width)] transition-[padding-left] duration-300 ease-in-out">
         <header className="sticky top-0 z-30 flex min-h-[76px] items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
           {/* Padding mobile pour ne pas recouvrir le bouton Menu fixe de Sidebar. */}
           <div className="min-w-0 pl-12 lg:pl-0">

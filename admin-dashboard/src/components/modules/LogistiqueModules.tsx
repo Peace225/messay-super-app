@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import {
   MapPin, Battery, Gauge, User, Phone, TrendingUp,
-  Activity, Zap, Navigation, CheckCircle, Plus, X,
+  Zap, Navigation, CheckCircle, Plus, X,
   Trash2, Power, PowerOff, Wifi, WifiOff, AlertCircle,
   Bus, Search, CreditCard, Smartphone, Banknote,
   Building2

@@ -25,7 +25,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const response = await authService.login({ email, password });
-      const userData = response.user || response.data?.user;
+      const userData = response.user;
       if (userData) {
         login(userData);
         navigate('/', { replace: true });

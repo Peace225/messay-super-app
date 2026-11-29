@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { X, MapPin, Clock, CreditCard, Phone, ShieldCheck } from 'lucide-react';
+import { X, Clock, CreditCard, Phone, ShieldCheck } from 'lucide-react';
 
 interface CourseProps {
   course: any;

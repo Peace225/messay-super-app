@@ -148,6 +148,117 @@ const postgresHttpCodes: Readonly<Record<string, number>> = {
   '42501': 403, // droits insuffisants
 };
 
+/**
+ * GET /api/interurbain/mobile/departs-disponibles
+ * Lecture seule. Aucune preuve d'audit, information nominative ou numero de siege
+ * n'est expose. La disponibilite effective reste decidee par la RPC de reservation.
+ */
+interurbainReservationProductionRouter.get(
+  '/mobile/departs-disponibles',
+  authenticate,
+  async (req: Request, res: Response): Promise<void> => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.vary('Authorization');
+    const db = getProductionClient();
+    if (!db) {
+      res.status(503).json({ code: 'DEPARTS_PRODUCTION_DESACTIVES', departs: [] });
+      return;
+    }
+
+    const companyId = req.query.company_id;
+    const day = req.query.date;
+    const gareId = req.query.gare_id;
+    const destinationId = req.query.destination_id;
+    const dayString = typeof day === 'string' ? day : '';
+    const dayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayString);
+    const dayValid = Boolean(dayMatch) && !Number.isNaN(Date.parse(`${dayString}T00:00:00Z`)) &&
+      new Date(`${dayString}T00:00:00Z`).toISOString().slice(0, 10) === dayString;
+    // Africa/Abidjan est UTC+00 : le jour UTC correspond au jour local.
+    const today = new Date().toISOString().slice(0, 10);
+    if (!isUuid(companyId) || !dayValid || dayString < today ||
+        (gareId !== undefined && !isUuid(gareId)) ||
+        (destinationId !== undefined && !isUuid(destinationId))) {
+      res.status(400).json({ code: 'FILTRES_DEPARTS_INVALIDES' });
+      return;
+    }
+
+    try {
+      let query = db.from('messay_bus_affectations')
+        .select('id,company_id,gare_id,destination_id,horaire_id,date_depart,capacite_snapshot,statut')
+        .eq('company_id', companyId).eq('date_depart', dayString)
+        .eq('statut', 'PROGRAMME').order('id').limit(200);
+      if (typeof gareId === 'string') query = query.eq('gare_id', gareId);
+      if (typeof destinationId === 'string') query = query.eq('destination_id', destinationId);
+      const { data: rows, error: readError } = await query;
+      if (readError) throw readError;
+      const candidates = (rows ?? []).filter(row => isUuid(row.id) && isUuid(row.gare_id) &&
+        isUuid(row.destination_id) && isUuid(row.horaire_id) &&
+        Number.isInteger(row.capacite_snapshot) && row.capacite_snapshot > 0);
+      if (candidates.length === 0) {
+        res.status(200).json({ departs: [] });
+        return;
+      }
+
+      const [certified, gares, destinations, horaires] = await Promise.all([
+        db.from('messay_interurbain_departs_places_verifies')
+          .select('affectation_id,company_id,gare_id')
+          .eq('company_id', companyId).in('affectation_id', candidates.map(row => row.id)),
+        db.from('gares').select('id,company_id,nom,ville')
+          .eq('company_id', companyId).in('id', [...new Set(candidates.map(row => row.gare_id))]),
+        db.from('destinations').select('id,company_id,gare_depart_id,gare_arrivee_id,ville,publie')
+          .eq('company_id', companyId).eq('publie', true)
+          .in('id', [...new Set(candidates.map(row => row.destination_id))]),
+        db.from('horaires').select('id,destination_id,heure_depart')
+          .in('id', [...new Set(candidates.map(row => row.horaire_id))]),
+      ]);
+      if (certified.error || gares.error || destinations.error || horaires.error) {
+        throw certified.error ?? gares.error ?? destinations.error ?? horaires.error;
+      }
+      const validCerts = new Set((certified.data ?? []).map(row =>
+        `${row.affectation_id}:${row.company_id}:${row.gare_id}`));
+      const gareMap = new Map((gares.data ?? []).map(row => [row.id, row]));
+      const destinationMap = new Map((destinations.data ?? []).map(row => [row.id, row]));
+      const horaireMap = new Map((horaires.data ?? []).map(row => [row.id, row]));
+      const now = Date.now();
+      const departs = candidates.flatMap(row => {
+        const gare = gareMap.get(row.gare_id);
+        const destination = destinationMap.get(row.destination_id);
+        const horaire = horaireMap.get(row.horaire_id);
+        if (!validCerts.has(`${row.id}:${row.company_id}:${row.gare_id}`) ||
+            !gare || !destination || !horaire ||
+            destination.gare_depart_id !== row.gare_id ||
+            horaire.destination_id !== row.destination_id ||
+            typeof horaire.heure_depart !== 'string' ||
+            !/^\d{2}:\d{2}(?::\d{2})?$/.test(horaire.heure_depart)) return [];
+        // Fuseau Africa/Abidjan : UTC+00 sans heure d'ete.
+        const time = horaire.heure_depart.length === 5
+          ? `${horaire.heure_depart}:00` : horaire.heure_depart;
+        const departure = Date.parse(`${dayString}T${time}Z`);
+        if (!Number.isFinite(departure) || departure <= now) return [];
+        return [{
+          affectation_id: row.id,
+          company_id: row.company_id,
+          gare_id: row.gare_id,
+          destination_id: row.destination_id,
+          date_depart: row.date_depart,
+          heure_depart: horaire.heure_depart,
+          gare_depart: { id: gare.id, nom: gare.nom, ville: gare.ville },
+          destination: { id: destination.id, ville: destination.ville },
+          // Aucune attribution de siege ni promesse de capacite en temps reel.
+          siege: null,
+        }];
+      });
+      res.status(200).json({ departs });
+    } catch (error: unknown) {
+      console.error('[MESSAY/PROD/DEPARTS/LECTURE]', {
+        code: typeof error === 'object' && error !== null && 'code' in error
+          ? String(error.code) : 'unknown',
+      });
+      res.status(503).json({ code: 'DEPARTS_INDISPONIBLES', departs: [] });
+    }
+  },
+);
+
 /** POST /api/interurbain/mobile/reservations */
 interurbainReservationProductionRouter.post(
   '/mobile/reservations',

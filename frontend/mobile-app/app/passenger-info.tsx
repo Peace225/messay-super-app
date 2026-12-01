@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import * as Crypto from 'expo-crypto';
+import api from '../src/services/api';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, StatusBar, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -6,9 +8,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
 export default function PassengerInfo(){
-  const { depart, destination, date, heure, duree, prix, company, color, companyId, destinationId, gare, gareId, seats, total, siege_auto } = useLocalSearchParams();
+  const { depart, destination, date, heure, duree, prix, company, color, companyId, destinationId, gare, gareId, seats, total, siege_auto, affectation_id, affectationId } = useLocalSearchParams();
   const companyColor = (color as string)||'#0B4DA1';
   const router = useRouter();
+  const [submitting, setSubmitting] = useState(false);
+  // Après un résultat réseau incertain, ne jamais générer une seconde réservation.
+  const attemptedRef = useRef(false);
+  const requestIdRef = useRef<string | null>(null);
+  const departureId = typeof affectation_id === 'string' ? affectation_id : typeof affectationId === 'string' ? affectationId : '';
+  const validDepartureId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(departureId);
 
   const [nom,setNom]=useState('');
   const [phone,setPhone]=useState('');
@@ -34,35 +42,58 @@ export default function PassengerInfo(){
     return true;
   };
 
-  const onNext=()=>{
-    if(!validate()) return;
-    router.push({
-      pathname:'/checkout',
-      params:{
-        depart: String(depart||''),
-        destination: String(destination||''),
-        date: String(date||''),
-        heure: String(heure||''),
-        duree: String(duree||''),
-        prix: String(unitPrice),
-        company: String(company||''),
-        color: companyColor,
-        companyId: String(companyId||''),
-        destinationId: String(destinationId||''),
-        gare: String(gare||''),
-        gareId: String(gareId||''),
-        seats: seatList.join(','),
-        total: String(totalNum),
-        nom: nom.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        piece: piece.trim(),
-        siege_auto: isAutoSeat ? 'true' : 'false'
+  const onNext = async () => {
+    if (submitting || attemptedRef.current) return;
+    if (!validate()) return;
+    if (!validDepartureId) {
+      Alert.alert('Départ indisponible', 'Aucun identifiant de départ réel. Revenez aux résultats et choisissez un départ disponible.');
+      return;
+    }
+    attemptedRef.current = true;
+    setSubmitting(true);
+    try {
+      const requestId = requestIdRef.current ?? Crypto.randomUUID();
+      requestIdRef.current = requestId;
+      const response = await api.post<unknown>('/interurbain/mobile/reservations', {
+        affectation_id: departureId,
+        request_id: requestId,
+      });
+      const hold: unknown = response.data;
+      if (!hold || typeof hold !== 'object' || Array.isArray(hold)) {
+        throw new Error('REPONSE_RESERVATION_INVALIDE');
       }
-    } as any);
+      const item = hold as Record<string, unknown>;
+      if (typeof item.reservation_id !== 'string' ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item.reservation_id) ||
+          item.statut !== 'EN_ATTENTE' ||
+          typeof item.expire_le !== 'string' ||
+          !Number.isFinite(Date.parse(item.expire_le)) ||
+          Date.parse(item.expire_le) <= Date.now() ||
+          item.billet_emis !== false) {
+        throw new Error('RESERVATION_NON_VERIFIEE');
+      }
+      router.push({
+        pathname: '/checkout',
+        params: {
+          reservation_id: item.reservation_id,
+          nom: nom.trim(),
+          phone: phone.trim(),
+          company: String(company || ''),
+          depart: String(depart || ''),
+          destination: String(destination || ''),
+        },
+      });
+    } catch {
+      Alert.alert(
+        'Réservation non confirmée',
+        'Impossible de confirmer votre réservation. Aucun paiement ni billet n’a été créé. Revenez aux départs et vérifiez la disponibilité avant de recommencer.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const canContinue = nom.trim().length>=3 && phone.trim().length>=10;
+  const canContinue = !submitting && !attemptedRef.current && validDepartureId && nom.trim().length>=3 && phone.trim().length>=10;
 
   return(
     <View style={s.c}>
@@ -90,11 +121,11 @@ export default function PassengerInfo(){
           <View style={s.divider}/>
           <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
             <Text style={s.placeTxt}>
-              {isAutoSeat ? '1 place • Placement libre' : `${seatList.length} place(s) • Sièges ${seatList.join(', ')}`}
+              1 place • Siège attribué par la compagnie après paiement
             </Text>
-            <Text style={[s.total,{color:companyColor}]}>{totalNum.toLocaleString('fr-FR')} F</Text>
+            <Text style={[s.total,{color:companyColor}]}>Tarif confirmé par MESSAY</Text>
           </View>
-          {unitPrice!==totalNum && <Text style={s.unit}>Prix unitaire {unitPrice.toLocaleString('fr-FR')} F</Text>}
+          {!validDepartureId && <Text style={s.sumSub}>Départ non disponible pour une réservation sécurisée.</Text>}
         </View>
 
         <Text style={s.label}>Nom complet *</Text>
@@ -115,10 +146,10 @@ export default function PassengerInfo(){
       <View style={s.bottom}>
         <View style={{flex:1}}>
           <Text style={s.bottomLabel}>Total à payer</Text>
-          <Text style={[s.bottomTotal,{color:companyColor}]}>{totalNum.toLocaleString('fr-FR')} FCFA</Text>
+          <Text style={[s.bottomTotal,{color:companyColor}]}>Calculé par le serveur</Text>
         </View>
         <TouchableOpacity style={[s.btn,{backgroundColor:companyColor, opacity: canContinue?1:0.45}]} disabled={!canContinue} onPress={onNext} activeOpacity={0.9}>
-          <Text style={s.btnT}>Continuer vers paiement</Text><Ionicons name="arrow-forward" size={16} color="#FFF"/>
+          <Text style={s.btnT}>{submitting ? 'Réservation en cours…' : 'Réserver puis payer'}</Text><Ionicons name="arrow-forward" size={16} color="#FFF"/>
         </TouchableOpacity>
       </View>
       </KeyboardAvoidingView>

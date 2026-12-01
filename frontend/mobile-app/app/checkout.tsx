@@ -1,63 +1,134 @@
-import { supabase } from '../src/services/supabase';
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, StatusBar, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import api from '../src/services/api';
 
-export default function Checkout(){
-  const p = useLocalSearchParams(); const router=useRouter();
-  const color = (p.color as string)||'#FF6B35';
-  const [method,setMethod]=useState('wave'); const [loading,setLoading]=useState(false);
+type JsonObject = Record<string, unknown>;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const isObject = (v: unknown): v is JsonObject => v !== null && typeof v === 'object' && !Array.isArray(v);
+function stringParam(v: string | string[] | undefined): string { return typeof v === 'string' ? v.trim() : ''; }
+function messageFor(error: unknown): string {
+  if (isObject(error) && isObject(error.response) && isObject(error.response.data)) {
+    const d = error.response.data;
+    if (typeof d.message === 'string' && d.message.length < 200) return d.message;
+    if (typeof d.code === 'string') return `Service indisponible (${d.code}).`;
+  }
+  return 'Le paiement est indisponible. Aucun billet n’a été émis. Réessayez plus tard.';
+}
+export default function Checkout() {
+  const params = useLocalSearchParams();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [intentId, setIntentId] = useState<string | null>(null);
+  const [amount, setAmount] = useState<number | null>(null);
+  const [checkoutState, setCheckoutState] = useState<'idle' | 'initiated' | 'pending' | 'issued'>('idle');
+  const reservationId = stringParam(params.reservation_id ?? params.reservationId);
+  const passengerName = stringParam(params.passenger_name ?? params.nom);
+  const passengerPhone = stringParam(params.passenger_phone ?? params.phone);
+  const ready = useMemo(() => UUID.test(reservationId) && passengerName.length > 1 && passengerPhone.length > 3, [reservationId, passengerName, passengerPhone]);
 
-  const pay = async()=>{
-    setLoading(true);
-    try{
-      // 1. Crée le billet dans Supabase (adapte le nom de table si 'reservations')
-      const { data, error } = await supabase.from('tickets').insert({
-        company_id: p.companyId || null,
-        destination_id: p.destinationId || null,
-        depart: p.depart, destination: p.destination,
-        date_voyage: p.date, heure_depart: p.heure,
-        sieges: (p.seats as string)?.split(',').map(Number),
-        prix_total: parseInt(p.total as string),
-        nom_passager: p.nom, telephone: p.phone, email: p.email,
-        statut: 'payé'
-      }).select().single();
-      if(error) throw error;
+  const commencerPaiement = useCallback(async () => {
+    if (busy || intentId) return;
+    if (!ready) {
+      Alert.alert('Réservation requise', 'Le paiement nécessite une réservation temporaire confirmée par MESSAY. Aucun billet n’a été émis.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const i = await api.post<unknown>('/interurbain/mobile/paiement-intent', {
+        reservation_id: reservationId,
+        passenger_name: passengerName,
+        passenger_phone: passengerPhone,
+      });
+      if (!isObject(i.data) || typeof i.data.intent_id !== 'string' || !UUID.test(i.data.intent_id) ||
+          typeof i.data.amount_xof !== 'number' || !Number.isSafeInteger(i.data.amount_xof) || i.data.amount_xof < 200 ||
+          i.data.currency !== 'XOF') throw new Error('REPONSE_INTENTION_INVALIDE');
+      const id = i.data.intent_id;
+      setIntentId(id);
+      setAmount(i.data.amount_xof);
+      const c = await api.post<unknown>('/interurbain/mobile/geniuspay-checkout', { intent_id: id });
+      if (!isObject(c.data) || typeof c.data.checkout_url !== 'string') {
+        setCheckoutState('pending');
+        Alert.alert('Paiement à vérifier', 'La création du checkout est en cours de vérification. Ne recommencez pas le paiement.');
+        return;
+      }
+      const url = c.data.checkout_url;
+      // N'ouvrir que le checkout officiel, sans redirection vers un site arbitraire.
+      const u = new URL(url);
+      if (u.protocol !== 'https:' || u.hostname !== 'geniuspay.ci' || !/^\/checkout\/[A-Za-z0-9_-]+$/.test(u.pathname)) {
+        throw new Error('URL_CHECKOUT_INVALIDE');
+      }
+      setCheckoutState('initiated');
+      await Linking.openURL(url);
+    } catch (error) {
+      // Ne jamais relancer l'intention / checkout automatiquement après une réponse incertaine.
+      if (intentId) setCheckoutState('pending');
+      Alert.alert('Paiement non confirmé', messageFor(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, intentId, ready, reservationId, passengerName, passengerPhone]);
 
-      router.replace({ pathname:'/ticket', params:{ ...p, ticketId: data?.id || 'MESS-'+Date.now(), ref: 'UTB'+Math.floor(100000+Math.random()*900000) }});
-    }catch(e:any){
-      // Fallback demo sans DB
-      router.replace({ pathname:'/ticket', params:{ ...p, ticketId:'DEMO-'+Date.now(), ref:'UTB'+Math.floor(100000+Math.random()*900000) }});
-    }finally{ setLoading(false); }
-  };
+  const verifierStatut = useCallback(async () => {
+    if (!intentId || busy) return;
+    setBusy(true);
+    try {
+      const r = await api.post<unknown>('/interurbain/mobile/geniuspay-status', { intent_id: intentId });
+      if (!isObject(r.data)) throw new Error('STATUT_INVALIDE');
+      if (r.data.paiement_confirme === true && r.data.billet_emis === true &&
+          typeof r.data.billet_id === 'string' && UUID.test(r.data.billet_id)) {
+        setCheckoutState('issued');
+        Alert.alert('Billet confirmé', 'Votre paiement a été vérifié et votre billet a été émis. Siège en attente d’attribution.', [
+          { text: 'Mes tickets', onPress: () => router.replace('/mes-tickets') },
+        ]);
+        return;
+      }
+      setCheckoutState('pending');
+      Alert.alert('Vérification en cours', 'Aucun billet confirmé pour le moment. Consultez de nouveau le statut après le traitement du paiement.');
+    } catch (error) {
+      Alert.alert('Statut indisponible', messageFor(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [intentId, busy, router]);
 
-  return(
-    <View style={s.c}>
-      <StatusBar barStyle="light-content"/>
-      <LinearGradient colors={[color,color]} style={s.h}><SafeAreaView edges={['top']}><View style={s.hb}><TouchableOpacity onPress={()=>router.back()}><Ionicons name="chevron-back" size={24} color="#FFF"/></TouchableOpacity><Text style={s.ht}>Paiement</Text><View style={{width:24}}/></View></SafeAreaView></LinearGradient>
-      <ScrollView contentContainerStyle={{padding:16}}>
-        <View style={s.card}><Text style={s.row}><Text style={s.bold}>Trajet:</Text> {p.depart} → {p.destination}</Text><Text style={s.row}><Text style={s.bold}>Date:</Text> {p.date} {p.heure}</Text><Text style={s.row}><Text style={s.bold}>Places:</Text> {p.seats}</Text><Text style={s.row}><Text style={s.bold}>Passager:</Text> {p.nom} ({p.phone})</Text><View style={s.div}/><Text style={s.total}>{p.total} FCFA</Text></View>
-
-        <Text style={s.title}>Méthode de paiement</Text>
-        {[
-          {id:'wave',label:'Wave',icon:'phone-portrait'},
-          {id:'orange',label:'Orange Money',icon:'wallet'},
-          {id:'mtn',label:'MTN MoMo',icon:'cash'},
-          {id:'moov',label:'Moov Money',icon:'card'},
-        ].map(m=>(
-          <TouchableOpacity key={m.id} onPress={()=>setMethod(m.id)} style={[s.meth, method===m.id&&{borderColor:color,backgroundColor:color+'12'}]}><Ionicons name={m.icon as any} size={18} color={method===m.id?color:'#6B7280'}/><Text style={[s.methT, method===m.id&&{color}]}>{m.label}</Text>{method===m.id&&<Ionicons name="checkmark-circle" size={18} color={color} style={{marginLeft:'auto'}}/>}</TouchableOpacity>
-        ))}
+  return (
+    <SafeAreaView style={styles.page}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.title}>Paiement interurbain sécurisé</Text>
+        <Text style={styles.subtitle}>Paiement exclusivement via GeniusPay. Le tarif et le billet sont validés par le serveur MESSAY.</Text>
+        <View style={styles.card}>
+          <Text style={styles.label}>Réservation</Text>
+          <Text style={styles.value}>{UUID.test(reservationId) ? reservationId : 'Aucune réservation serveur valide'}</Text>
+          <Text style={styles.label}>Passager</Text>
+          <Text style={styles.value}>{passengerName || 'Non renseigné'}</Text>
+          <Text style={styles.label}>Montant confirmé par MESSAY</Text>
+          <Text style={styles.amount}>{amount === null ? 'À déterminer' : `${amount.toLocaleString('fr-FR')} FCFA`}</Text>
+        </View>
+        {!ready && <Text style={styles.warning}>Revenez à la réservation pour obtenir une réservation serveur valide avant de payer.</Text>}
+        {intentId === null ? (
+          <TouchableOpacity style={[styles.button, (!ready || busy) && styles.disabled]} disabled={!ready || busy} onPress={commencerPaiement}>
+            {busy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>Continuer avec GeniusPay</Text>}
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={[styles.button, busy && styles.disabled]} disabled={busy} onPress={verifierStatut}>
+            {busy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>Vérifier mon paiement</Text>}
+          </TouchableOpacity>
+        )}
+        <Text style={styles.note}>{checkoutState === 'issued' ? 'Billet émis par le serveur.' : 'Un paiement lancé ou une page GeniusPay ouverte ne constitue pas une preuve de paiement. Aucun billet fictif ne sera généré.'}</Text>
+        <TouchableOpacity onPress={() => router.back()}><Text style={styles.back}>Retour</Text></TouchableOpacity>
       </ScrollView>
-      <View style={s.bottom}><TouchableOpacity disabled={loading} onPress={pay} style={[s.btn,{backgroundColor:color}]}>{loading?<ActivityIndicator color="#FFF"/>:<Text style={s.btnT}>Payer {p.total} FCFA</Text>}</TouchableOpacity></View>
-    </View>
+    </SafeAreaView>
   );
 }
-const s=StyleSheet.create({
-  c:{flex:1,backgroundColor:'#F8F9FA'}, h:{paddingBottom:14}, hb:{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:16,paddingTop:8}, ht:{color:'#FFF',fontWeight:'800'},
-  card:{backgroundColor:'#FFF',borderRadius:16,padding:14,borderWidth:1,borderColor:'#E5E7EB'}, row:{marginBottom:6}, bold:{fontWeight:'700'}, div:{height:1,backgroundColor:'#F3F4F6',marginVertical:10}, total:{fontWeight:'900',fontSize:18},
-  title:{fontWeight:'800',marginTop:16,marginBottom:8}, meth:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#FFF',borderWidth:1.5,borderColor:'#E5E7EB',borderRadius:12,padding:14,marginBottom:8}, methT:{fontWeight:'600'},
-  bottom:{position:'absolute',bottom:0,left:0,right:0,backgroundColor:'#FFF',padding:16,borderTopWidth:1,borderTopColor:'#E5E7EB'}, btn:{height:50,borderRadius:12,justifyContent:'center',alignItems:'center'}, btnT:{color:'#FFF',fontWeight:'800'}
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: '#FFF8F3' }, content: { padding: 20, gap: 14 },
+  title: { fontSize: 23, fontWeight: '800', color: '#202124', marginTop: 16 },
+  subtitle: { fontSize: 14, color: '#555' }, card: { backgroundColor: 'white', borderRadius: 16, padding: 18, gap: 8 },
+  label: { fontSize: 12, fontWeight: '700', color: '#777' }, value: { color: '#333', fontSize: 14 },
+  amount: { fontSize: 24, fontWeight: '800', color: '#F26A21' }, warning: { color: '#A33B16' },
+  button: { backgroundColor: '#F26A21', paddingVertical: 16, borderRadius: 12, alignItems: 'center' },
+  disabled: { opacity: 0.45 }, buttonText: { color: 'white', fontWeight: '800' },
+  note: { color: '#555', fontSize: 13 }, back: { color: '#F26A21', textAlign: 'center', fontWeight: '700' },
 });

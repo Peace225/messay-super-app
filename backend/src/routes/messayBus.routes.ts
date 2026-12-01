@@ -304,6 +304,75 @@ messayBusRouter.post('/gares/:gareId/departs-bus', wrap(async (req, res) => {
   res.status(201).json({ id });
 }));
 
+type CertificationDepartRow = {
+  id: string;
+  company_id: string;
+  gare_id: string;
+};
+
+type CertificationRecordRow = {
+  reference_audit: string;
+  verifie_le: string;
+};
+
+// Certification d'inventaire — uniquement Direction / Chef de gare.
+// Le serveur et la RPC revalident toujours les droits de l'acteur Supabase Auth.
+messayBusRouter.get('/departs-bus/:affectationId/certification', wrap(async (req, res) => {
+  const access = guard(req);
+  const id = String(req.params.affectationId ?? '');
+  if (!uuid(id)) throw new HttpError(400, 'Départ invalide.');
+  const depart = result<CertificationDepartRow>(await db.from('messay_bus_affectations')
+    .select('id,company_id,gare_id').eq('id', id)
+    .eq('company_id', access.company_id).maybeSingle(), 'lecture départ');
+  if (!depart) throw new HttpError(404, 'Départ introuvable.');
+  requireChefGare(access, depart.gare_id);
+  const cert = result<CertificationRecordRow>(await db.from('messay_interurbain_departs_places_verifies')
+    .select('reference_audit,verifie_le')
+    .eq('affectation_id', id).eq('company_id', access.company_id)
+    .eq('gare_id', depart.gare_id).maybeSingle(), 'lecture certification');
+  res.setHeader('Cache-Control','private, no-store');
+  res.status(200).json({ certifie: Boolean(cert), reference_audit: cert?.reference_audit ?? null,
+    verifie_le: cert?.verifie_le ?? null });
+}));
+
+messayBusRouter.post('/departs-bus/:affectationId/certifier-inventaire', wrap(async (req, res) => {
+  const access = guard(req);
+  const id = String(req.params.affectationId ?? '');
+  if (!uuid(id)) throw new HttpError(400, 'Départ invalide.');
+  const reference_audit = typeof req.body?.reference_audit === 'string'
+    ? req.body.reference_audit.trim() : '';
+  const capacite_verifiee = req.body?.capacite_verifiee;
+  if (reference_audit.length < 8 || reference_audit.length > 300 ||
+      !Number.isInteger(capacite_verifiee) || capacite_verifiee < 1 || capacite_verifiee > 120 ||
+      req.body?.confirmation_physique !== true) {
+    throw new HttpError(400, 'Confirmez la capacité réelle et indiquez une référence d’audit (8 à 300 caractères).');
+  }
+  const depart = result<CertificationDepartRow>(await db.from('messay_bus_affectations')
+    .select('id,company_id,gare_id').eq('id', id)
+    .eq('company_id', access.company_id).maybeSingle(), 'lecture départ');
+  if (!depart) throw new HttpError(404, 'Départ introuvable.');
+  requireChefGare(access, depart.gare_id);
+  const answer = await db.rpc('messay_certifier_inventaire_depart_v2', {
+    p_affectation_id: id, p_company_id: access.company_id,
+    p_gare_id: depart.gare_id, p_actor: access.userId,
+    p_reference_audit: reference_audit,
+    p_capacite_physique_verifiee: capacite_verifiee,
+  });
+  if (answer.error) {
+    const code = answer.error.code;
+    if (code === '42501') throw new HttpError(403, 'Certification non autorisée.');
+    if (code === 'P0002') throw new HttpError(404, 'Départ introuvable.');
+    if (code === 'P0001' || code === '23505')
+      throw new HttpError(409, 'Départ non éligible, historique existant ou certification contradictoire.');
+    if (code === '22023') throw new HttpError(400, 'Paramètres de certification invalides.');
+    console.error('[MESSAY/CERTIFICATION]', { code });
+    throw new HttpError(503, 'Certification momentanément indisponible.');
+  }
+  if (answer.data !== true) throw new HttpError(503, 'Certification non confirmée.');
+  res.setHeader('Cache-Control','private, no-store');
+  res.status(200).json({ certifie: true });
+}));
+
 // Une seule inscription des routes de sièges.
 registerMessayBusSiegesRoutes({
   router: messayBusRouter,

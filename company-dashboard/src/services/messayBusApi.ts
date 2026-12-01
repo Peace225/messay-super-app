@@ -29,7 +29,16 @@ async function call<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   return await r.json() as T;
 }
+export type InventoryCertification = { certifie: boolean; reference_audit: string | null; verifie_le: string | null };
 export const messayBusApi = {
+  consulterCertification: (affectationId: string) =>
+    call<InventoryCertification>(`/api/company-dashboard/departs-bus/${encodeURIComponent(affectationId)}/certification`),
+  certifierInventaire: (affectationId: string, referenceAudit: string, capaciteVerifiee: number) =>
+    call<{ certifie: boolean }>(`/api/company-dashboard/departs-bus/${encodeURIComponent(affectationId)}/certifier-inventaire`, {
+      method: 'POST',
+      body: JSON.stringify({ reference_audit: referenceAudit,
+        capacite_verifiee: capaciteVerifiee, confirmation_physique: true }),
+    }),
   lister: () => call<BusOverview>('/api/company-dashboard/vehicules'),
   enregistrer: (input: { numero_interne: string; immatriculation: string;
     capacite: number; marque?: string; modele?: string }) =>

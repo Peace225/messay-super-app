@@ -47,6 +47,12 @@ import { messayChauffeursInterurbainsRouter }
   from './routes/messayChauffeursInterurbains.routes';
 // MESSAY PUSH : registre des appareils, accessible via API authentifiée.
 import { pushDevicesRouter } from './routes/pushDevices.routes';
+import {
+  demarrerMessayGeniusPayScheduler,
+  arreterMessayGeniusPayScheduler,
+} from './services/messayGeniusPayScheduler.service';
+import adminGeniusPayFinanceRouter from './routes/adminGeniusPayFinance.routes';
+
 
 // Une seule instance Prisma pour l'ensemble du backend
 export { prisma };
@@ -367,6 +373,7 @@ if (process.env.NODE_ENV === 'development') {
   app.use('/api/interurbain', interurbainReservationProductionRouter);
   // Contrat mobile connu ; HTTP 503 maintenu jusqu'aux migrations financières.
   app.use('/api/interurbain', interurbainPaiementProductionRouter);
+  app.use('/api/admin/geniuspay-finance', adminGeniusPayFinanceRouter);
 }
 // Catalogue commun, en lecture seule, pour le mobile et les dashboards.
 // Consultation read-only des billets QR authentifies (OFF par defaut).
@@ -942,6 +949,7 @@ if (
   throw new Error('PORT invalide');
 }
 httpServer.listen(PORT, '0.0.0.0', () => {
+  demarrerMessayGeniusPayScheduler();
   console.log(
     `🚀 MESSAY API opérationnelle sur le port ${PORT}`
   );
@@ -962,18 +970,26 @@ async function shutdown(
     `[MESSAY] Arrêt propre : ${signal}`
   );
   io.disconnectSockets(true);
-  httpServer.close(async () => {
-    try {
-      await prisma.$disconnect();
-      process.exit(0);
-    } catch (error) {
-      console.error(
-        '[MESSAY/SHUTDOWN]',
-        error
-      );
-      process.exit(1);
-    }
+
+  const closeHttp = new Promise<void>((resolve, reject) => {
+    httpServer.close((error?: Error) => {
+      if (error) reject(error);
+      else resolve();
+    });
   });
+
+  try {
+    await Promise.all([
+      arreterMessayGeniusPayScheduler(),
+      closeHttp,
+    ]);
+
+    await prisma.$disconnect();
+    process.exitCode = 0;
+  } catch (error) {
+    console.error('[MESSAY/SHUTDOWN]', error);
+    process.exitCode = 1;
+  }
 }
 process.once('SIGTERM', () => {
   void shutdown('SIGTERM');

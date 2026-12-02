@@ -124,6 +124,21 @@ async function resolveAccess(req: Request): Promise<Access> {
   if (companyIds.size === 0) return fail(403,'Aucun accès compagnie activé pour ce compte.');
   if (companyIds.size !== 1) return fail(409,'Plusieurs compagnies affectées : choisir un compte distinct ou ajouter une sélection d’espace côté serveur.');
   const company_id = [...companyIds][0];
+  // Verrou serveur : aucune activité opérationnelle pendant l'attente ou une suspension.
+  const companyState = must<{
+    is_active: boolean;
+    is_verified: boolean;
+  }>(
+    await db.from('companies')
+      .select('is_active,is_verified')
+      .eq('id', company_id)
+      .maybeSingle(),
+    'état de la compagnie'
+  );
+  if (!companyState) return fail(403,'COMPAGNIE_SUSPENDUE : compagnie introuvable.');
+  if (companyState.is_verified !== true || companyState.is_active !== true) {
+    return fail(403,companyState.is_verified ? 'COMPAGNIE_SUSPENDUE : activité désactivée.' : 'COMPAGNIE_EN_ATTENTE : validation administrative requise.');
+  }
   if (direction.some((d) => d.company_id === company_id && d.role === 'DIRECTION')) {
     return {userId,email:auth.user.email,company_id,role:'DIRECTION',gare_ids:[],display_name: String(auth.user.user_metadata?.full_name || auth.user.email)};
   }

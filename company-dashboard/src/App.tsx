@@ -25,6 +25,8 @@ import {
 } from './services/garesManagementApi';
 // Pages de la direction : conservées telles quelles.
 import Login from './pages/Login';
+import InscriptionCompagnie from './pages/InscriptionCompagnie';
+import AttenteApprobation from './pages/AttenteApprobation';
 import Dashboard from './pages/Dashboard';
 import Gares from './pages/Gares';
 import Billets from './pages/Billets';
@@ -199,6 +201,9 @@ function RequireCompanyAccess() {
         state={{ from: location.pathname + location.search }}
       />
     );
+  }
+  if (status === 'error' && /COMPAGNIE_EN_ATTENTE|COMPAGNIE_SUSPENDUE/.test(message)) {
+    return <Navigate to="/attente-approbation" replace />;
   }
   if (status === 'error') {
     return (
@@ -400,6 +405,8 @@ export default function App() {
       <Routes>
         {/* Publics. Invitation hors de toute restriction de rôle métier. */}
         <Route path="/login" element={<Login />} />
+        <Route path="/inscription" element={<InscriptionCompagnie />} />
+        <Route path="/attente-approbation" element={<AttenteApprobation />} />
         <Route path="/invitation" element={<InvitationPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<RequireCompanyAccess />}>

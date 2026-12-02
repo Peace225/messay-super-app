@@ -1,4 +1,5 @@
 import adminCompaniesRouter from './routes/adminCompanies.routes';
+import companySelfRegistrationRouter from './routes/companySelfRegistration.routes';
 import 'dotenv/config';
 import express, {
   type Application,
@@ -342,6 +343,8 @@ app.use('/api/admin/transport', adminTransportRoutes);
 // ============================================================
 // L'activation d'une invitation utilise Supabase Auth, mais ne demande
 // pas encore de rôle actif dans une compagnie.
+// Inscription/consultation du statut : JWT Supabase vérifié dans le routeur, avant les routes privées.
+app.use('/api/company-onboarding', companySelfRegistrationRouter);
 app.use('/api/company-dashboard', messayInvitationActivationRouter);
 
 // Le middleware partage l'identité Supabase et les droits relus en SQL

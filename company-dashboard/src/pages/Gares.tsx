@@ -28,7 +28,6 @@ import {
 
   type LigneGare,
 
-  type LigneInput,
 
   type ResponsableInput,
 
@@ -90,7 +89,6 @@ const clean = (value: string | null | undefined) => String(value || '').trim();
 
 const phoneValid = (value: string | null) => !value || /^\+?[0-9]{7,15}$/.test(value.replace(/[\s().-]/g, ''));
 
-const hourValid = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 const fcfa = (n: number) => `${n.toLocaleString('fr-FR')} FCFA`;
 
@@ -645,39 +643,13 @@ export default function Gares() {
   };
 
   const saveLigne = async (event: FormEvent<HTMLFormElement>) => {
-
     event.preventDefault();
 
-    if (!selected || saving || !isDirector) return;
-
-    const destinationGare = gares.find(g => g.id === lineForm.gare_arrivee_id);
-
-    const price = Number(lineForm.prix);
-
-    const schedules = [...new Set(lineForm.horaires.split(',').map(t => t.trim()).filter(Boolean))];
-
-    if (!destinationGare || destinationGare.id === selected.id) { setActionError('Choisissez une autre gare appartenant à votre compagnie.'); return; }
-
-    if (!Number.isSafeInteger(price) || price <= 0) { setActionError('Saisissez un tarif positif en FCFA.'); return; }
-
-    if (!/^\d{1,2}h(?:[0-5]\d)?$/.test(lineForm.duree.trim())) { setActionError('Durée attendue : 3h, 3h30, 12h00…'); return; }
-
-    if (!schedules.length || schedules.some(t => !hourValid(t))) { setActionError('Horaires invalides : utilisez 07:00, 13:30…'); return; }
-
-    const payload: LigneInput = { gare_depart_id: selected.id, gare_arrivee_id: destinationGare.id, prix: price, duree: lineForm.duree.trim(), horaires: schedules };
-
-    setSaving(true); setActionError('');
-
-    try {
-
-      await garesManagementApi.createLigne(payload);
-
-      setModal(null); await loadDetails(selected.id);
-
-    } catch (err) { setActionError(errorMessage(err)); }
-
-    finally { setSaving(false); }
-
+    setActionError(
+      'La création directe de lignes par la Direction est temporairement indisponible. ' +
+      'Le chef de gare doit soumettre une proposition depuis son espace Planification. ' +
+      'La Direction pourra ensuite la valider dans les demandes de planification.'
+    );
   };
 
   return (

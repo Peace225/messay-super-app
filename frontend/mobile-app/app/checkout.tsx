@@ -1,63 +1,255 @@
-import { supabase } from '../src/services/supabase';
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, StatusBar, ScrollView, Alert, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+/**
+ * MESSAY — checkout GeniusPay / design validé.
+ * L'intention de paiement suit exclusivement une réservation serveur confirmée.
+ * Journal local par compte et réservation ; aucun retry automatique après un résultat incertain.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import api from '../src/services/api';
+import { useAuthStore } from '../src/store/authStore';
 
-export default function Checkout(){
-  const p = useLocalSearchParams(); const router=useRouter();
-  const color = (p.color as string)||'#FF6B35';
-  const [method,setMethod]=useState('wave'); const [loading,setLoading]=useState(false);
+type Json = Record<string, unknown>;
+type Phase = 'intent-requested' | 'intent-confirmed' | 'checkout-requested' | 'checkout-created' | 'review';
+type Journal = { reservationId: string; intentId?: string; amount?: number; checkoutUrl?: string; phase: Phase };
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const ENABLED = process.env.EXPO_PUBLIC_MESSAY_PAYMENT_MODE === 'production' &&
+  process.env.EXPO_PUBLIC_MESSAY_LIVE_CHECKOUT_ENABLED === 'true';
+const validUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+const isObject = (v: unknown): v is Json => v !== null && typeof v === 'object' && !Array.isArray(v);
+const one = (v: string | string[] | undefined): string => typeof v === 'string' ? v.trim() : '';
+const xof = (amount: number): string => `${amount.toLocaleString('fr-FR')} FCFA`;
 
-  const pay = async()=>{
-    setLoading(true);
-    try{
-      // 1. Crée le billet dans Supabase (adapte le nom de table si 'reservations')
-      const { data, error } = await supabase.from('tickets').insert({
-        company_id: p.companyId || null,
-        destination_id: p.destinationId || null,
-        depart: p.depart, destination: p.destination,
-        date_voyage: p.date, heure_depart: p.heure,
-        sieges: (p.seats as string)?.split(',').map(Number),
-        prix_total: parseInt(p.total as string),
-        nom_passager: p.nom, telephone: p.phone, email: p.email,
-        statut: 'payé'
-      }).select().single();
-      if(error) throw error;
-
-      router.replace({ pathname:'/ticket', params:{ ...p, ticketId: data?.id || 'MESS-'+Date.now(), ref: 'UTB'+Math.floor(100000+Math.random()*900000) }});
-    }catch(e:any){
-      // Fallback demo sans DB
-      router.replace({ pathname:'/ticket', params:{ ...p, ticketId:'DEMO-'+Date.now(), ref:'UTB'+Math.floor(100000+Math.random()*900000) }});
-    }finally{ setLoading(false); }
+function trustedCheckoutUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length > 2048) return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && u.hostname === 'geniuspay.ci' &&
+      /^\/checkout\/[A-Za-z0-9_-]+$/.test(u.pathname) &&
+      !u.search && !u.hash && !u.username && !u.password;
+  } catch { return false; }
+}
+function msg(e: unknown): string {
+  if (isObject(e) && isObject(e.response) && isObject(e.response.data)) {
+    const data = e.response.data;
+    if (typeof data.message === 'string' && data.message.length < 200) return data.message;
+    if (typeof data.code === 'string') return `Service indisponible (${data.code}).`;
+  }
+  return e instanceof Error && /^[A-Z_]+$/.test(e.message)
+    ? 'Réponse serveur à vérifier. Ne recommencez pas le paiement.'
+    : 'Service momentanément indisponible. Vérifiez votre dossier avant une nouvelle tentative.';
+}
+export default function Checkout() {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+  const reservationId = one(params.reservation_id ?? params.reservationId);
+  const passengerName = one(params.passenger_name ?? params.nom);
+  const passengerPhone = one(params.passenger_phone ?? params.phone);
+  const userId = useAuthStore(state => state.user?.id ?? null);
+  const key = validUuid(userId) && validUuid(reservationId)
+    ? `messay:geniuspay:reservation:v3:${userId}:${reservationId}` : null;
+  const [journal, setJournal] = useState<Journal | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState('Le montant officiel sera calculé par MESSAY.');
+  const [issued, setIssued] = useState(false);
+  const [journalBlocked, setJournalBlocked] = useState(false);
+  const busyRef = useRef(false);
+  const guard = () => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
+    return true;
   };
+  const release = () => { busyRef.current = false; setBusy(false); };
 
-  return(
-    <View style={s.c}>
-      <StatusBar barStyle="light-content"/>
-      <LinearGradient colors={[color,color]} style={s.h}><SafeAreaView edges={['top']}><View style={s.hb}><TouchableOpacity onPress={()=>router.back()}><Ionicons name="chevron-back" size={24} color="#FFF"/></TouchableOpacity><Text style={s.ht}>Paiement</Text><View style={{width:24}}/></View></SafeAreaView></LinearGradient>
-      <ScrollView contentContainerStyle={{padding:16}}>
-        <View style={s.card}><Text style={s.row}><Text style={s.bold}>Trajet:</Text> {p.depart} → {p.destination}</Text><Text style={s.row}><Text style={s.bold}>Date:</Text> {p.date} {p.heure}</Text><Text style={s.row}><Text style={s.bold}>Places:</Text> {p.seats}</Text><Text style={s.row}><Text style={s.bold}>Passager:</Text> {p.nom} ({p.phone})</Text><View style={s.div}/><Text style={s.total}>{p.total} FCFA</Text></View>
+  const save = useCallback(async (j: Journal) => {
+    if (!key || !userId || useAuthStore.getState().user?.id !== userId)
+      throw new Error('Session utilisateur modifiée.');
+    await AsyncStorage.setItem(key, JSON.stringify(j));
+    setJournal(j);
+  }, [key, userId]);
 
-        <Text style={s.title}>Méthode de paiement</Text>
-        {[
-          {id:'wave',label:'Wave',icon:'phone-portrait'},
-          {id:'orange',label:'Orange Money',icon:'wallet'},
-          {id:'mtn',label:'MTN MoMo',icon:'cash'},
-          {id:'moov',label:'Moov Money',icon:'card'},
-        ].map(m=>(
-          <TouchableOpacity key={m.id} onPress={()=>setMethod(m.id)} style={[s.meth, method===m.id&&{borderColor:color,backgroundColor:color+'12'}]}><Ionicons name={m.icon as any} size={18} color={method===m.id?color:'#6B7280'}/><Text style={[s.methT, method===m.id&&{color}]}>{m.label}</Text>{method===m.id&&<Ionicons name="checkmark-circle" size={18} color={color} style={{marginLeft:'auto'}}/>}</TouchableOpacity>
-        ))}
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setJournal(null);
+    setIssued(false);
+    setJournalBlocked(false);
+    (async () => {
+      if (!key) {
+        if (active) { setInfo('Connectez-vous et choisissez une réservation valide.'); setLoading(false); }
+        return;
+      }
+      try {
+        const saved = await AsyncStorage.getItem(key);
+        if (!active) return;
+        if (saved) {
+          const parsed: unknown = JSON.parse(saved);
+          if (!isObject(parsed) || parsed.reservationId !== reservationId ||
+              !['intent-requested', 'intent-confirmed', 'checkout-requested', 'checkout-created', 'review'].includes(String(parsed.phase)) ||
+              (parsed.intentId !== undefined && !validUuid(parsed.intentId))) {
+            setJournalBlocked(true);
+            setInfo('Dossier local incohérent : contactez le support avant de payer.');
+          } else {
+            const j = parsed as Journal;
+            setJournal(j);
+            setInfo(j.intentId
+              ? 'Session de paiement retrouvée. Vérifiez son statut avant toute autre action.'
+              : 'Une demande a déjà été envoyée. Ne la renouvelez pas avant vérification.');
+          }
+        }
+      } catch {
+        if (active) { setJournalBlocked(true); setInfo('Journal local indisponible : paiement bloqué par sécurité.'); }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [key, reservationId]);
+
+  async function prepare(): Promise<void> {
+    if (!ENABLED || loading || journalBlocked || busyRef.current || journal || !key ||
+        !validUuid(reservationId) || passengerName.length < 3 || passengerPhone.length < 8) {
+      Alert.alert('Paiement indisponible', 'Une réservation valide, un compte connecté et les validations de production sont requis.');
+      return;
+    }
+    if (!guard()) return;
+    try {
+      // Journaliser AVANT le POST : une réponse réseau perdue ne doit pas
+      // entraîner la création silencieuse d'une seconde intention.
+      await save({ reservationId, phase: 'intent-requested' });
+      const res = await api.post<unknown>('/interurbain/mobile/paiement-intent', {
+        reservation_id: reservationId,
+        passenger_name: passengerName,
+        passenger_phone: passengerPhone,
+      });
+      if (!isObject(res.data) || !validUuid(res.data.intent_id) ||
+          typeof res.data.amount_xof !== 'number' ||
+          !Number.isSafeInteger(res.data.amount_xof) ||
+          res.data.amount_xof < 200 || res.data.currency !== 'XOF')
+        throw new Error('INTENT_INVALIDE');
+      await save({
+        reservationId, intentId: res.data.intent_id,
+        amount: res.data.amount_xof, phase: 'intent-confirmed',
+      });
+      setInfo('Montant officiel confirmé par MESSAY. Ouvrez GeniusPay pour payer.');
+    } catch (e) {
+      setJournalBlocked(true);
+      setInfo(`${msg(e)} Ne créez pas une seconde intention sans rapprochement serveur.`);
+    } finally { release(); }
+  }
+
+  async function openCheckout(): Promise<void> {
+    if (!ENABLED || busyRef.current || !journal?.intentId ||
+        journal.phase !== 'intent-confirmed' || !journal.amount) return;
+    if (!guard()) return;
+    try {
+      await save({ ...journal, phase: 'checkout-requested' });
+      const res = await api.post<unknown>('/interurbain/mobile/geniuspay-checkout', {
+        intent_id: journal.intentId,
+      });
+      if (!isObject(res.data) || !trustedCheckoutUrl(res.data.checkout_url))
+        throw new Error('CHECKOUT_INVALIDE');
+      const next: Journal = {
+        ...journal, phase: 'checkout-created',
+        checkoutUrl: res.data.checkout_url,
+      };
+      await save(next);
+      setInfo('Session GeniusPay créée. Le paiement reste en attente de vérification serveur.');
+      await Linking.openURL(next.checkoutUrl!);
+    } catch (e) {
+      setInfo(`${msg(e)} Ne créez pas une seconde session de paiement.`);
+    } finally { release(); }
+  }
+
+  async function verify(): Promise<void> {
+    if (!journal?.intentId || busyRef.current || !ENABLED) return;
+    if (!guard()) return;
+    try {
+      const res = await api.post<unknown>('/interurbain/mobile/geniuspay-status', {
+        intent_id: journal.intentId,
+      });
+      if (!isObject(res.data) ||
+          typeof res.data.paiement_confirme !== 'boolean' ||
+          typeof res.data.billet_emis !== 'boolean')
+        throw new Error('STATUT_INVALIDE');
+      if (res.data.paiement_confirme === true && res.data.billet_emis === true &&
+          validUuid(res.data.billet_id)) {
+        setIssued(true);
+        setInfo('Billet émis après vérification du paiement. Siège en attente d’attribution.');
+      } else {
+        await save({ ...journal, phase: 'review' });
+        setInfo(res.data.paiement_confirme === true
+          ? 'Paiement confirmé, émission du billet en cours.'
+          : 'Paiement non confirmé ou en rapprochement. Ne payez pas une seconde fois.');
+      }
+    } catch (e) {
+      setInfo(msg(e));
+    } finally { release(); }
+  }
+
+  return (
+    <View style={s.page}>
+      <ScrollView contentContainerStyle={s.content}>
+        <Pressable onPress={() => router.back()}><Text style={s.link}>‹ Retour</Text></Pressable>
+        <Text style={s.heading}>Paiement interurbain</Text>
+        <Text style={s.sub}>GeniusPay — paiement sécurisé</Text>
+        <View style={s.card}>
+          <Text style={s.label}>Compagnie</Text>
+          <Text style={s.value}>{one(params.company) || 'À confirmer'}</Text>
+          <Text style={s.label}>Trajet</Text>
+          <Text style={s.value}>{one(params.depart) || 'Départ'} → {one(params.destination) || 'Destination'}</Text>
+          <Text style={s.label}>Passager</Text>
+          <Text style={s.value}>{passengerName || 'À confirmer'}</Text>
+          <Text style={s.label}>Tarif officiel</Text>
+          <Text style={s.amount}>{journal?.amount ? xof(journal.amount) : 'À vérifier par MESSAY'}</Text>
+          <Text style={s.label}>Siège</Text>
+          <Text style={s.value}>Attribué par la compagnie après paiement confirmé</Text>
+          {issued && <View>
+            <Text style={s.confirm}>Billet confirmé · Siège en attente d’attribution</Text>
+            <Pressable style={s.button} onPress={() => router.replace('/mes-tickets')}>
+              <Text style={s.buttonText}>Voir mon billet</Text>
+            </Pressable>
+          </View>}
+        </View>
+        <View style={s.note}><Text style={s.message}>{info}</Text></View>
+        {!ENABLED && <Text style={s.warning}>Les paiements GeniusPay LIVE sont actuellement désactivés. Aucun paiement ne peut être lancé depuis cet écran.</Text>}
+        {loading && <ActivityIndicator color="#F97316" style={{ marginTop: 14 }} />}
+        {!loading && !journal && <Pressable
+          style={[s.button, (!ENABLED || busy || !key || journalBlocked) && s.disabled]}
+          disabled={!ENABLED || busy || !key || journalBlocked} onPress={() => void prepare()}>
+          <Text style={s.buttonText}>Vérifier le montant et réserver le paiement</Text>
+        </Pressable>}
+        {!loading && journal?.phase === 'intent-confirmed' && <Pressable
+          style={[s.button, (!ENABLED || busy) && s.disabled]}
+          disabled={!ENABLED || busy} onPress={() => void openCheckout()}>
+          <Text style={s.buttonText}>Continuer vers GeniusPay</Text>
+        </Pressable>}
+        {!loading && journal?.checkoutUrl && trustedCheckoutUrl(journal.checkoutUrl) && !issued &&
+          <Pressable style={s.secondary} disabled={!ENABLED || busy}
+            onPress={() => void Linking.openURL(journal.checkoutUrl!)}>
+            <Text style={s.link}>Rouvrir la même session GeniusPay</Text>
+          </Pressable>}
+        {!loading && journal?.intentId && !issued &&
+          <Pressable style={s.secondary} disabled={!ENABLED || busy}
+            onPress={() => void verify()}>
+            <Text style={s.link}>Vérifier mon paiement</Text>
+          </Pressable>}
+        <Text style={s.disclaimer}>Un retour du prestataire n'est jamais une preuve de paiement. Le backend MESSAY confirme le paiement et émet le billet.</Text>
       </ScrollView>
-      <View style={s.bottom}><TouchableOpacity disabled={loading} onPress={pay} style={[s.btn,{backgroundColor:color}]}>{loading?<ActivityIndicator color="#FFF"/>:<Text style={s.btnT}>Payer {p.total} FCFA</Text>}</TouchableOpacity></View>
     </View>
   );
 }
-const s=StyleSheet.create({
-  c:{flex:1,backgroundColor:'#F8F9FA'}, h:{paddingBottom:14}, hb:{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:16,paddingTop:8}, ht:{color:'#FFF',fontWeight:'800'},
-  card:{backgroundColor:'#FFF',borderRadius:16,padding:14,borderWidth:1,borderColor:'#E5E7EB'}, row:{marginBottom:6}, bold:{fontWeight:'700'}, div:{height:1,backgroundColor:'#F3F4F6',marginVertical:10}, total:{fontWeight:'900',fontSize:18},
-  title:{fontWeight:'800',marginTop:16,marginBottom:8}, meth:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#FFF',borderWidth:1.5,borderColor:'#E5E7EB',borderRadius:12,padding:14,marginBottom:8}, methT:{fontWeight:'600'},
-  bottom:{position:'absolute',bottom:0,left:0,right:0,backgroundColor:'#FFF',padding:16,borderTopWidth:1,borderTopColor:'#E5E7EB'}, btn:{height:50,borderRadius:12,justifyContent:'center',alignItems:'center'}, btnT:{color:'#FFF',fontWeight:'800'}
+const s = StyleSheet.create({
+  page:{flex:1,backgroundColor:'#F5F7FB'},content:{padding:22,paddingTop:55,paddingBottom:75},
+  heading:{fontSize:26,fontWeight:'900',color:'#172439'},sub:{fontSize:14,color:'#64748B',marginTop:6,marginBottom:24},
+  card:{padding:20,borderRadius:18,backgroundColor:'#fff',borderWidth:1,borderColor:'#E2E8F0'},
+  label:{fontSize:12,color:'#64748B',marginTop:13,fontWeight:'700'},value:{fontSize:15,color:'#172439',marginTop:4,fontWeight:'700'},
+  amount:{fontSize:22,color:'#F97316',fontWeight:'900',marginTop:4},confirm:{marginTop:15,color:'#166534',fontWeight:'700'},
+  note:{marginTop:16,padding:15,borderRadius:12,backgroundColor:'#FFF7ED'},message:{color:'#92400E',lineHeight:22},
+  warning:{color:'#92400E',marginTop:16,lineHeight:20},button:{marginTop:18,padding:16,backgroundColor:'#F97316',borderRadius:12,alignItems:'center'},
+  disabled:{opacity:.45},buttonText:{color:'#fff',fontWeight:'800'},link:{color:'#EA580C',fontWeight:'700'},
+  secondary:{padding:14,alignItems:'center',marginTop:8},disclaimer:{fontSize:12,color:'#64748B',marginTop:24,lineHeight:18},
 });

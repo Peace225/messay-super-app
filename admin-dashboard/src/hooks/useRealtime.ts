@@ -1,8 +1,9 @@
+import { SOCKET_URL } from '../config/socket';
 import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 
 // Connexion unique au serveur backend
-const socket = io('http://127.0.0.1:5000');
+const socket = io(SOCKET_URL);
 
 /**
  * Hook personnalisé pour écouter des événements temps réel

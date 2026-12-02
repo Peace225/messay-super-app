@@ -1,3 +1,4 @@
+import { SOCKET_URL } from '../config/socket';
 import { useEffect, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 
@@ -17,7 +18,7 @@ export default function LiveRides() {
   const [, setSocket] = useState<Socket | null>(null);
 
   useEffect(() => {
-    const newSocket = io('http://192.168.1.73:3000', {
+    const newSocket = io(SOCKET_URL, {
       query: { role: 'admin' }
     });
 

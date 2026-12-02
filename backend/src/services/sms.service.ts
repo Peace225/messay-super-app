@@ -1,3 +1,4 @@
+import { sendTermiiSms } from './termii.service';
 /**
  * MESSAY - Orange SMS Côte d'Ivoire v2.0 (backend uniquement).
  * Envoie les SMS ; ne génère ni ne vérifie les OTP.
@@ -164,6 +165,14 @@ export async function sendMessayOtp(phone: string, otp: string): Promise<void> {
   if (!/^\d{6}$/.test(otp)) {
     throw new SmsDeliveryError('Code OTP invalide', 400);
   }
+  if (process.env.SMS_PROVIDER === 'termii') {
+    await sendTermiiSms(
+      phone,
+      `MESSAY : votre code de verification est ${otp}. Il expire dans 5 minutes. Ne le partagez jamais.`
+    );
+    return;
+  }
+
   await sendMessaySms(
     phone,
     `MESSAY : votre code de verification est ${otp}. Il expire dans 5 minutes. Ne le partagez jamais.`

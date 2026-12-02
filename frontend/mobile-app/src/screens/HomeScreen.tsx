@@ -21,6 +21,7 @@ import { useRouter } from 'expo-router';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuthStore } from '../store/authStore';
+import MessaySearchModal from '../components/MessaySearchModal';
 
 // MESSAY • KINETIC MOTION EDITION | Expo SDK 58
 // Parallax 3D-like, carrousel piloté par le geste, lumière cinétique,
@@ -36,7 +37,7 @@ const C = {
   orangeDeep: '#E95320',
   dark: '#111827',
   slate: '#64748B',
-  canvas: '#F6F7FB',
+  canvas: '#F9FAFD',
   white: '#FFFFFF',
 };
 
@@ -75,7 +76,7 @@ const SERVICES_DATA = [
     description: 'Transport urbain',
     badge: '🔥 Populaire',
     badgeColor: '#FF453A',
-    image: require('../../assets/images/tricycle2.jpg'),
+    image: require('../../assets/images/tricycle.png'),
     path: '/(tabs)/tricycle',
   },
   {
@@ -218,7 +219,10 @@ function MotionButton({
   );
 }
 
-function ServiceCard({
+/** Deux accès directs visibles dès l'arrivée, juste sous la recherche.
+ * Les destinations et la logique d'authentification sont celles des services existants.
+ */
+function QuickServiceCard({
   item,
   index,
   onPress,
@@ -227,51 +231,61 @@ function ServiceCard({
   index: number;
   onPress: () => void;
 }) {
-  const imageZoom = useRef(new Animated.Value(1)).current;
-  const zoomImage = (toValue: number) => {
-    Animated.spring(imageZoom, {
-      toValue,
-      stiffness: 210,
-      damping: 20,
-      useNativeDriver: true,
-    }).start();
-  };
+  const urban = item.id === 'tricycle';
+  const lift = useRef(new Animated.Value(1)).current;
+  const pressIn = () => Animated.spring(lift, {
+    toValue: 0.98, damping: 16, stiffness: 330, useNativeDriver: true,
+  }).start();
+  const pressOut = () => Animated.spring(lift, {
+    toValue: 1, damping: 16, stiffness: 300, useNativeDriver: true,
+  }).start();
 
   return (
-    <Reveal delay={480 + index * 130} style={styles.cardWrap} distance={46}>
-      <MotionButton
-        onPress={onPress}
-        onPressIn={() => zoomImage(1.16)}
-        onPressOut={() => zoomImage(1)}
-        style={styles.cardContainer}
-        accessibilityLabel={`Ouvrir ${item.title}`}
-      >
-        <View style={styles.cardImg}>
-          <Animated.Image
-            source={item.image}
-            style={[styles.fillImage, { transform: [{ scale: imageZoom }] }]}
-            resizeMode="cover"
-          />
+    <Reveal delay={250 + index * 100} distance={24} style={styles.quickCardReveal}>
+      <Animated.View style={[styles.quickCardOuter, { transform: [{ scale: lift }] }]}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={urban ? 'Ouvrir le transport par Tricycle' : 'Ouvrir le transport Interurbain'}
+          activeOpacity={0.96}
+          onPress={onPress}
+          onPressIn={pressIn}
+          onPressOut={pressOut}
+          style={styles.quickCardTouch}
+        >
           <LinearGradient
-            colors={['rgba(0,0,0,0.04)', 'rgba(9,15,28,0.08)', 'rgba(9,15,28,0.88)']}
-            locations={[0, 0.35, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={[styles.badge, { backgroundColor: item.badgeColor }]}>
-            <Text style={styles.badgeTxt}>{item.badge}</Text>
-          </View>
-          <View style={styles.cardIcon}>
-            <FontAwesome5 name={item.icon} size={15} color={C.dark} />
-          </View>
-          <View style={styles.cardBottom}>
-            <Text style={styles.cardTitle}>{item.title}</Text>
-            <Text style={styles.cardDesc}>{item.description}</Text>
-            <View style={styles.cardArrow}>
-              <Ionicons name="arrow-forward" size={14} color={C.white} />
+            colors={urban ? ['#FFE9DB', '#FFCBA9', '#FFB27F'] : ['#E7F5FF', '#BCE0FF', '#87B9FF']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.quickCardGradient}
+          >
+            <View pointerEvents="none" style={styles.quickCardGlint} />
+            <View pointerEvents="none" style={styles.quickImageBox}>
+              <Image
+                source={item.image}
+                resizeMode="cover"
+                style={styles.quickImage}
+                accessible={false}
+              />
             </View>
-          </View>
-        </View>
-      </MotionButton>
+            <View style={styles.quickTextBlock}>
+              <Text
+                style={[styles.quickTitle, !urban && styles.quickTitleInterurban]}
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
+                {urban ? 'Transport\npar Tricycle' : 'Transport\nInterurbain'}
+              </Text>
+              <Text style={styles.quickDescription} numberOfLines={3}>
+                {urban ? 'Courses rapides en ville' : 'Voyagez entre villes en sécurité'}
+              </Text>
+            </View>
+            <View style={[styles.quickArrow, { backgroundColor: urban ? C.orangeDeep : '#176BCB' }]}>
+              <Ionicons name="arrow-forward" size={17} color={C.white} />
+            </View>
+          </LinearGradient>
+        </TouchableOpacity>
+      </Animated.View>
     </Reveal>
   );
 }
@@ -298,6 +312,7 @@ export default function HomeScreen() {
   const [currentSocialIndex, setCurrentSocialIndex] = useState(0);
   const [currentHeroIndex, setCurrentHeroIndex] = useState(0);
   const [showPopup, setShowPopup] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
 
   const heroBanners = useMemo(
     () => [
@@ -557,6 +572,26 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
 
+      {/* Fond nocturne à halos diffus, purement décoratif et sans interception tactile. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['#401A23', '#17233F', '#0B152B', '#111F3E']}
+        locations={[0, 0.28, 0.66, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.9, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(255,107,38,0.35)', 'rgba(255,107,38,0.06)', 'transparent']}
+        style={styles.ambientTopGlow}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(255,125,62,0.32)', 'rgba(255,125,62,0.03)', 'transparent']}
+        style={styles.ambientLowerGlow}
+      />
+
       {/* Notification conseil : n'empêche jamais les interactions. */}
       <Animated.View
         pointerEvents="none"
@@ -580,11 +615,16 @@ export default function HomeScreen() {
 
       {/* Header orange premium + motifs subtils. */}
       <LinearGradient
-        colors={[C.orangeDeep, C.orange, C.orangeLight]}
+        colors={['#A92A0A', '#F45116', '#FF802D', '#FF6B1E']}
         start={{ x: 0, y: 0.2 }}
         end={{ x: 1, y: 1 }}
         style={styles.header}
       >
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(255,220,149,0.40)', 'rgba(255,147,52,0.12)', 'transparent']}
+          style={styles.headerLightBeam}
+        />
         <Animated.View
           pointerEvents="none"
           style={[styles.headerCircle, { transform: [
@@ -641,10 +681,15 @@ export default function HomeScreen() {
         <Reveal delay={160} style={styles.searchWrap} distance={20}>
           <MotionButton
             style={styles.searchShadow}
-            onPress={() => handleServicePress('/(tabs)/tricycle')}
+            onPress={() => { setShowPopup(false); setShowSearch(true); }}
             accessibilityLabel="Chercher un trajet"
           >
-            <View style={styles.search}>
+            <LinearGradient
+              colors={['#FFFFFF', '#FFF0E8', '#F6E9F4']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.search}
+            >
               <Animated.View
                 pointerEvents="none"
                 style={[styles.searchBeam, { transform: [{ translateX: shineX }, { rotateZ: '-18deg' }] }]}
@@ -659,9 +704,21 @@ export default function HomeScreen() {
               <View style={styles.searchPill}>
                 <Text style={styles.searchPillTxt}>Maintenant</Text>
               </View>
-            </View>
+            </LinearGradient>
           </MotionButton>
         </Reveal>
+
+        {/* Accès principaux en premier : Tricycle et Interurbain, conformément à l'accueil MESSAY. */}
+        <View style={styles.quickServicesRow}>
+          {SERVICES_DATA.map((service, index) => (
+            <QuickServiceCard
+              key={service.id}
+              item={service}
+              index={index}
+              onPress={() => handleServicePress(service.path)}
+            />
+          ))}
+        </View>
 
         {/* Titre court : identité de service, sans surcharger le haut de page. */}
         <Reveal delay={240} style={styles.sectionHeading} distance={16}>
@@ -669,7 +726,6 @@ export default function HomeScreen() {
             <Text style={styles.sectionEyebrow}>LE MEILLEUR DE MESSAY</Text>
             <Text style={styles.sectionTitle}>Bougez librement<Text style={styles.orangePeriod}>.</Text></Text>
           </View>
-
         </Reveal>
 
         {/* KINETIC HERO : parallaxe, inclinaison, zoom et typographie pilotés par le swipe. */}
@@ -740,8 +796,13 @@ export default function HomeScreen() {
                     ] }]}
                   />
                   <LinearGradient
-                    colors={['rgba(4,10,25,0.04)', 'rgba(4,10,25,0.18)', 'rgba(4,10,25,0.94)']}
-                    locations={[0, 0.38, 1]}
+                    colors={['rgba(5,14,35,0.12)', 'rgba(8,18,43,0.20)', 'rgba(3,8,24,0.92)']}
+                    locations={[0, 0.43, 1]}
+                    style={StyleSheet.absoluteFill}
+                  />
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={['rgba(255,143,64,0.18)', 'transparent', 'rgba(255,117,34,0.09)']}
                     style={StyleSheet.absoluteFill}
                   />
                   <View pointerEvents="none" style={styles.heroIndexPill}>
@@ -790,41 +851,51 @@ export default function HomeScreen() {
             })}
           </Animated.ScrollView>
 
-          {/* Indicateurs sans saut brusque : leur taille suit exactement le mouvement du doigt. */}
+          {/* Pagination interactive, synchronisée avec le geste et le défilement automatique. */}
           <View style={styles.pagination}>
-            {heroBanners.map((_, index) => {
+            {heroBanners.map((banner, index) => {
               const inputRange = [
                 (index - 1) * HERO_ITEM_WIDTH,
                 index * HERO_ITEM_WIDTH,
                 (index + 1) * HERO_ITEM_WIDTH,
               ];
-              const widthScale = heroScrollX.interpolate({
-                inputRange, outputRange: [0.35, 1, 0.35], extrapolate: 'clamp',
-              });
-              const opacity = heroScrollX.interpolate({
-                inputRange, outputRange: [0.4, 1, 0.4], extrapolate: 'clamp',
-              });
+              const indicatorScale = reduceMotion ? (index === currentHeroIndex ? 1 : 0.35)
+                : heroScrollX.interpolate({
+                    inputRange,
+                    outputRange: [0.35, 1, 0.35],
+                    extrapolate: 'clamp',
+                  });
+              const indicatorOpacity = reduceMotion ? (index === currentHeroIndex ? 1 : 0.35)
+                : heroScrollX.interpolate({
+                    inputRange,
+                    outputRange: [0.35, 1, 0.35],
+                    extrapolate: 'clamp',
+                  });
               return (
                 <TouchableOpacity
-                  key={index}
+                  key={banner.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`Afficher l'offre ${index + 1}`}
+                  accessibilityLabel={`Afficher la bannière ${index + 1} sur ${heroBanners.length}`}
+                  accessibilityState={{ selected: index === currentHeroIndex }}
+                  activeOpacity={0.78}
+                  style={styles.paginationHit}
                   onPress={() => {
-                    manualSwipeUntilRef.current = Date.now() + 10000;
-                    heroScrollRef.current?.scrollTo({ x: index * HERO_ITEM_WIDTH, animated: true });
+                    manualSwipeUntilRef.current = Date.now() + 12000;
                     heroIndexRef.current = index;
                     setCurrentHeroIndex(index);
+                    heroScrollRef.current?.scrollTo({
+                      x: index * HERO_ITEM_WIDTH,
+                      animated: !reduceMotion,
+                    });
                   }}
-                  hitSlop={10}
-                  style={styles.paginationHit}
                 >
                   <View style={styles.paginationTrack}>
-                    <Animated.View style={[
-                      styles.paginationBar,
-                      reduceMotion
-                        ? { opacity: index === currentHeroIndex ? 1 : 0.35 }
-                        : { opacity, transform: [{ scaleX: widthScale }] },
-                    ]} />
+                    <Animated.View
+                      style={[styles.paginationBar, {
+                        opacity: indicatorOpacity,
+                        transform: [{ scaleX: indicatorScale }],
+                      }]}
+                    />
                   </View>
                 </TouchableOpacity>
               );
@@ -832,29 +903,17 @@ export default function HomeScreen() {
           </View>
         </Reveal>
 
-        {/* Services inchangés côté métier, visuellement revalorisés. */}
-        <Reveal delay={380} style={styles.servicesTitleWrap} distance={18}>
-          <View>
-            <Text style={styles.servicesTitle}>Nos services</Text>
-            <Text style={styles.servicesSub}>Tout votre transport, au même endroit</Text>
-          </View>
-          <Ionicons name="arrow-forward-circle-outline" size={24} color={C.orange} />
-        </Reveal>
-        <View style={styles.grid}>
-          {SERVICES_DATA.map((service, index) => (
-            <ServiceCard
-              key={service.id}
-              item={service}
-              index={index}
-              onPress={() => handleServicePress(service.path)}
-            />
-          ))}
-        </View>
         <Reveal delay={640} style={styles.footerHint} distance={10}>
           <Ionicons name="shield-checkmark-outline" size={16} color={C.orange} />
           <Text style={styles.footerHintText}>Voyagez avec MESSAY, simplement.</Text>
         </Reveal>
       </Animated.ScrollView>
+
+      <MessaySearchModal
+        visible={showSearch}
+        onClose={() => setShowSearch(false)}
+        onTricycle={() => handleServicePress('/(tabs)/tricycle')}
+      />
 
       {/* Modale Tricycle existante, animée. */}
       <Modal
@@ -900,22 +959,34 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.canvas },
+  container: { flex: 1, backgroundColor: '#0B152B' },
+  ambientTopGlow: {
+    position: 'absolute', top: 105, right: -200, width: 490, height: 330,
+    borderRadius: 230, transform: [{ rotate: '-23deg' }],
+  },
+  ambientLowerGlow: {
+    position: 'absolute', top: 560, left: -230, width: 430, height: 480,
+    borderRadius: 230, transform: [{ rotate: '19deg' }],
+  },
+  headerLightBeam: {
+    position: 'absolute', width: 310, height: 270, right: -95, top: -150,
+    borderRadius: 180, transform: [{ rotate: '-28deg' }],
+  },
   loader: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.canvas },
   loaderTxt: { marginTop: 12, color: C.slate, fontWeight: '600' },
   motionButtonFill: { flex: 1 },
   fillImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
 
   header: {
-    borderBottomLeftRadius: 31,
-    borderBottomRightRadius: 31,
+    borderBottomLeftRadius: 34,
+    borderBottomRightRadius: 34,
     overflow: 'hidden',
-    paddingBottom: 20,
+    paddingBottom: 23,
     zIndex: 2,
     shadowColor: C.orangeDeep,
     shadowOffset: { width: 0, height: 7 },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
+    shadowOpacity: 0.39,
+    shadowRadius: 25,
   },
   progressTrack: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
@@ -963,46 +1034,48 @@ const styles = StyleSheet.create({
   toastSub: { fontWeight: '600', fontSize: 11, color: C.orangeDeep, marginTop: 3 },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#22C55E', marginLeft: 6 },
 
-  searchWrap: { paddingHorizontal: 20, paddingTop: 17, paddingBottom: 10 },
+  searchWrap: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 },
   searchShadow: {
-    height: 74, borderRadius: 23, backgroundColor: C.white,
-    shadowColor: '#243248', shadowOffset: { width: 0, height: 7 },
-    shadowOpacity: 0.075, shadowRadius: 18, elevation: 4,
+    height: 80, borderRadius: 29, backgroundColor: C.white,
+    borderWidth: 1.4, borderColor: 'rgba(255,188,135,0.85)',
+    shadowColor: '#FF853C', shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.34, shadowRadius: 25, elevation: 8,
   },
   search: {
     flex: 1, flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 13, gap: 11, overflow: 'hidden', borderRadius: 23,
+    paddingHorizontal: 13, gap: 11, overflow: 'hidden', borderRadius: 28,
   },
   searchBeam: {
     position: 'absolute', top: -30, bottom: -30, left: 0, width: 68,
     backgroundColor: 'rgba(255,107,53,0.12)',
   },
-  searchIcon: { width: 44, height: 44, backgroundColor: '#FFF0E9', borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  searchIcon: { width: 48, height: 48, backgroundColor: '#FFF0E9', borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   searchCopy: { flex: 1, minWidth: 0 },
   searchEyebrow: { fontSize: 9, fontWeight: '800', color: '#9AA2AE', letterSpacing: 0.65 },
   searchTxt: { color: '#2A3446', fontSize: 16, fontWeight: '800', marginTop: 2 },
-  searchPill: { backgroundColor: '#FFF1E9', borderRadius: 13, paddingVertical: 10, paddingHorizontal: 11 },
+  searchPill: { backgroundColor: '#FFF1E9', borderRadius: 13, paddingVertical: 10, paddingHorizontal: 11, borderWidth: 1, borderColor: '#FFE1D1' },
   searchPillTxt: { fontWeight: '800', color: C.orangeDeep, fontSize: 11 },
 
   sectionHeading: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 22, marginTop: 10, marginBottom: 15,
+    paddingHorizontal: 22, marginTop: 17, marginBottom: 15,
   },
-  sectionEyebrow: { color: C.orangeDeep, fontWeight: '900', letterSpacing: 1.5, fontSize: 9 },
-  sectionTitle: { fontSize: 22, fontWeight: '900', color: C.dark, marginTop: 4, letterSpacing: -0.5 },
-  orangePeriod: { color: C.orange },
+  sectionEyebrow: { color: '#FF9A59', fontWeight: '900', letterSpacing: 1.5, fontSize: 9 },
+  sectionTitle: { fontSize: 24, fontWeight: '900', color: '#FFFFFF', marginTop: 5, letterSpacing: -0.7, textShadowColor: 'rgba(255,132,64,0.22)', textShadowRadius: 15 },
+  orangePeriod: { color: '#FF873F' },
   sectionSparkle: { backgroundColor: '#FFF0E8', width: 38, height: 38, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 
   heroScroll: { flexGrow: 0 },
   heroContent: { paddingHorizontal: 20 },
   heroCard: {
-    width: CARD_WIDTH, height: 290, marginRight: 16, overflow: 'hidden',
-    borderRadius: 29, backgroundColor: '#263347',
+    width: CARD_WIDTH, height: 322, marginRight: 16, overflow: 'hidden',
+    borderRadius: 30, backgroundColor: '#263347', borderWidth: 1.2,
+    borderColor: 'rgba(255,168,101,0.60)',
   },
   heroIndexPill: {
     position: 'absolute', top: 18, right: 18,
     borderRadius: 15, paddingHorizontal: 12, paddingVertical: 7,
-    backgroundColor: 'rgba(10,16,30,0.45)',
+    backgroundColor: 'rgba(13,21,44,0.70)',
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.17)',
   },
   heroIndexText: { color: C.white, fontWeight: '900', fontSize: 12, letterSpacing: 1.2 },
@@ -1011,7 +1084,7 @@ const styles = StyleSheet.create({
   heroKicker: {
     alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7,
     paddingVertical: 8, paddingHorizontal: 11, borderRadius: 50,
-    backgroundColor: 'rgba(11,19,31,0.45)', borderWidth: 1,
+    backgroundColor: 'rgba(13,21,44,0.76)', borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.23)', maxWidth: '100%',
   },
   kickerDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#FDBA74' },
@@ -1027,37 +1100,104 @@ const styles = StyleSheet.create({
   heroBtn: { borderRadius: 15, paddingHorizontal: 19, height: 47, minWidth: 132 },
   heroBtnContent: { flex: 1, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 14 },
   heroBtnTxt: { fontWeight: '900', fontSize: 14, color: C.white },
-  pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, marginTop: 12 },
-  paginationHit: { paddingHorizontal: 3, paddingVertical: 8 },
-  paginationTrack: { width: 34, height: 4, borderRadius: 3, backgroundColor: '#D7DDE7', overflow: 'hidden' },
-  paginationBar: { height: 4, width: '100%', borderRadius: 3, backgroundColor: C.orange },
+  pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, marginTop: 12, minHeight: 30 },
+  paginationHit: { paddingHorizontal: 4, paddingVertical: 10 },
+  paginationTrack: { width: 31, height: 5, borderRadius: 4, backgroundColor: '#D7DDE7', overflow: 'hidden' },
+  paginationBar: { height: 5, width: '100%', borderRadius: 4, backgroundColor: C.orange },
 
-  servicesTitleWrap: {
-    paddingHorizontal: 21, marginTop: 23, marginBottom: 13,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  quickServicesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 16,
   },
-  servicesTitle: { color: C.dark, fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
-  servicesSub: { fontSize: 12, color: C.slate, marginTop: 4 },
-  grid: {
-    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between',
-    paddingHorizontal: 20,
+  quickCardReveal: { flex: 1, minWidth: 0 },
+  quickCardOuter: {
+    // Même proportion compacte que la référence : pas de grande carte verticale.
+    height: width < 365 ? 139 : 146,
+    borderRadius: 23,
+    backgroundColor: '#FFF8F3',
+    padding: 4,
+    borderWidth: 1, borderColor: 'rgba(255,221,188,0.85)',
+    shadowColor: '#FF8A43',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.24,
+    shadowRadius: 18,
+    elevation: 4,
   },
-  cardWrap: { width: '48%', height: 218, marginBottom: 14 },
-  cardContainer: {
-    flex: 1, backgroundColor: '#E9EDF4', overflow: 'hidden', borderRadius: 23,
-    shadowColor: C.dark, shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.08, shadowRadius: 12, elevation: 4,
+  quickCardTouch: { flex: 1, borderRadius: 20, overflow: 'hidden' },
+  quickCardGradient: {
+    flex: 1,
+    overflow: 'hidden',
   },
-  cardImg: { flex: 1, justifyContent: 'flex-end' },
-  badge: { position: 'absolute', top: 12, left: 12, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 12 },
-  badgeTxt: { color: C.white, fontSize: 10, fontWeight: '900' },
-  cardIcon: { position: 'absolute', top: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.96)', alignItems: 'center', justifyContent: 'center' },
-  cardBottom: { paddingHorizontal: 13, paddingBottom: 15, paddingTop: 20 },
-  cardTitle: { color: C.white, fontWeight: '900', fontSize: 18 },
-  cardDesc: { color: 'rgba(255,255,255,0.82)', fontWeight: '600', fontSize: 12, marginTop: 4 },
-  cardArrow: { position: 'absolute', right: 13, bottom: 15, width: 25, height: 25, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 13, justifyContent: 'center', alignItems: 'center' },
+  // Véhicule sur la moitié gauche, sans vignette verticale ni découpe en colonne.
+  // Note : tricycle2.jpg et bus.jpg sont des photos; des PNG transparents
+  // permettraient de reproduire encore plus fidèlement les visuels du modèle.
+  quickCardGlint: { position: 'absolute', width: 100, height: 100, top: -42, left: -30, borderRadius: 50, backgroundColor: 'rgba(255,255,255,0.34)' },
+  quickImageBox: {
+    position: 'absolute',
+    left: -4,
+    top: 8,
+    bottom: 8,
+    width: '55%',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderRadius: 12,
+  },
+  quickImage: { width: '100%', height: '100%' },
+  quickTextBlock: {
+    position: 'absolute',
+    top: 12,
+    right: 5,
+    width: '56%',
+    alignItems: 'flex-start',
+  },
+  quickTitle: {
+    fontSize: width < 365 ? 12.6 : 14,
+    lineHeight: width < 365 ? 15.2 : 17,
+    fontWeight: '900',
+    letterSpacing: -0.45,
+    color: C.dark,
+  },
+  quickTitleInterurban: {
+    fontSize: width < 365 ? 12.1 : 13.2,
+  },
+  quickDescription: {
+    fontSize: width < 365 ? 9.3 : 10.4,
+    lineHeight: width < 365 ? 12 : 13.4,
+    marginTop: 7,
+    color: '#303B4C',
+    fontWeight: '600',
+  },
+  quickArrow: {
+    position: 'absolute',
+    right: 9,
+    bottom: 9,
+    width: 31,
+    height: 31,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  benefitsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 19,
+    marginTop: 15,
+    marginBottom: 12,
+    gap: 9,
+  },
+  benefitCell: { flex: 1, minWidth: 0, alignItems: 'center' },
+  benefitIcon: {
+    width: 47, height: 47, borderRadius: 16,
+    backgroundColor: '#FFF0E6',
+    alignItems: 'center', justifyContent: 'center', marginBottom: 8,
+  },
+  benefitLabel: { fontSize: 11, fontWeight: '800', textAlign: 'center', color: '#F8FAFF' },
   footerHint: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 8 },
-  footerHintText: { fontSize: 12, fontWeight: '600', color: C.slate },
+  footerHintText: { fontSize: 12, fontWeight: '600', color: '#D8E4F5' },
 
   modalBg: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(6,13,25,0.55)', padding: 24 },
   modalCard: { width: '100%', overflow: 'hidden', borderRadius: 27, backgroundColor: C.white, shadowColor: C.dark, shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.2, shadowRadius: 28, elevation: 12 },

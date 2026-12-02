@@ -50,18 +50,10 @@ export default function PaiementScreen() {
   }, []);
 
   const handlePaiement = async () => {
-    if (!selectedMoyen) return;
-    setLoading(true);
-
-    // Simulation de traitement Elite
-    setTimeout(() => {
-      setLoading(false);
-      Alert.alert(
-        'Opération Réussie ✨',
-        `Votre règlement de ${montant.toLocaleString()} FCFA a été traité avec succès.`,
-        [{ text: 'Terminer', onPress: () => router.back() }]
-      );
-    }, 2500);
+    Alert.alert(
+      'Paiement indisponible',
+      'Ce parcours de paiement est temporairement indisponible. Aucun montant n’a été débité et aucun billet n’a été émis.',
+    );
   };
 
   return (

@@ -1,17 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Home, Map, Users, Wallet,
   ChevronDown, Bike, Car,
-  UserPlus, UserCog, Sparkles
+  UserPlus, UserCog, Sparkles, X, Building2
 } from 'lucide-react';
 
-export default function Sidebar() {
+type SidebarProps = {
+  mobileOpen: boolean;
+  onMobileClose: () => void;
+};
+
+export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const [openSubMenu, setOpenSubMenu] = useState<string | null>('logistique');
   const location = useLocation();
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (mobileOpen) closeRef.current?.focus();
+  }, [mobileOpen]);
 
   const menuItems = [
     { id: 'dashboard', label: 'Tableau de bord', icon: Home, path: '/' },
+    { id: 'compagnies', label: 'Compagnies', icon: Building2, path: '/compagnies' },
     {
       id: 'logistique',
       label: 'Logistique',
@@ -48,7 +59,21 @@ export default function Sidebar() {
   const isActive = (path: string) => location.pathname === path;
 
   return (
-    <aside className="fixed left-0 top-0 h-screen w-72 z-50 flex flex-col">
+    <>
+      {/* Fond cliquable uniquement en mode mobile. */}
+      <button
+        type="button"
+        aria-label="Fermer le menu de navigation"
+        aria-hidden={!mobileOpen}
+        tabIndex={mobileOpen ? 0 : -1}
+        onClick={onMobileClose}
+        className={`fixed inset-0 z-40 bg-black/65 backdrop-blur-[3px] transition-opacity duration-300 ease-out motion-reduce:transition-none lg:hidden ${mobileOpen ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+      />
+      <aside
+        id="messay-admin-sidebar"
+        aria-label="Navigation principale MESSAY"
+        className={`fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[min(18rem,calc(100vw-2.5rem))] max-w-full flex-col shadow-2xl shadow-black/30 transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none lg:w-72 lg:translate-x-0 lg:shadow-none ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
+      >
       {/* Background premium */}
       <div className="absolute inset-0 bg-[#050507] border-r border-white/[0.06]" />
       <div className="absolute inset-0 bg-gradient-to-b from-orange-500/[0.03] via-transparent to-transparent pointer-events-none" />
@@ -58,7 +83,7 @@ export default function Sidebar() {
       }} />
 
       {/* Logo */}
-      <div className="relative h-[88px] flex items-center px-7 border-b border-white/[0.06]">
+      <div className="relative h-[80px] shrink-0 flex items-center px-5 sm:px-7 border-b border-white/[0.06]">
         <div className="flex items-center gap-3">
           <div className="relative">
             <div className="absolute inset-0 bg-orange-500 blur-xl opacity-30 rounded-2xl" />
@@ -74,10 +99,19 @@ export default function Sidebar() {
             <p className="text-[10px] text-white/40 font-medium -mt-1 tracking-widest uppercase">Pro Dashboard</p>
           </div>
         </div>
+        <button
+          ref={closeRef}
+          type="button"
+          aria-label="Fermer la navigation"
+          onClick={onMobileClose}
+          className="ml-auto inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 text-white/70 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-400 lg:hidden"
+        >
+          <X size={19} />
+        </button>
       </div>
 
       {/* Navigation */}
-      <nav className="relative flex-1 px-3 py-6 space-y-1.5 overflow-y-auto">
+      <nav className="relative flex-1 min-h-0 px-3 py-5 space-y-1.5 overflow-y-auto overscroll-contain">
         {menuItems.map((item) => {
           const Icon = item.icon;
           const hasSubItems =!!item.subItems;
@@ -88,6 +122,8 @@ export default function Sidebar() {
             <div key={item.id}>
               {hasSubItems? (
                 <button
+                  type="button"
+                  aria-expanded={isOpen}
                   onClick={() => toggleSubMenu(item.id)}
                   className={`group w-full relative flex items-center gap-3 px-3.5 py-3 rounded-xl transition-all duration-200 ${
                     isOpen
@@ -110,6 +146,7 @@ export default function Sidebar() {
                 </button>
               ) : (
                 <Link
+                  onClick={onMobileClose}
                   to={item.path!}
                   className={`group w-full relative flex items-center gap-3 px-3.5 py-3 rounded-xl transition-all duration-200 ${
                     isItemActive
@@ -141,6 +178,7 @@ export default function Sidebar() {
                     return (
                       <Link
                         key={sub.path}
+                        onClick={onMobileClose}
                         to={sub.path}
                         className={`group flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${
                           isSubActive
@@ -187,6 +225,7 @@ export default function Sidebar() {
           </div>
         </div>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }

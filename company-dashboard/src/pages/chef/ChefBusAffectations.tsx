@@ -84,6 +84,53 @@ function errorMessage(error: unknown): string {
 const fieldClass = 'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-orange-400 focus:ring-4 focus:ring-orange-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400';
 const labelClass = 'block text-xs font-bold text-slate-600';
 
+function CertifierInventaireAction({ affectationId, capacite, eligible }: {
+  affectationId: string; capacite: number; eligible: boolean;
+}) {
+  const [info, setInfo] = useState<{ certifie: boolean; reference_audit: string | null } | null>(null);
+  const [reference, setReference] = useState('');
+  const [capaciteControlee, setCapaciteControlee] = useState('');
+  const [confirme, setConfirme] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let active = true;
+    void messayBusApi.consulterCertification(affectationId)
+      .then(data => { if (active) setInfo(data); })
+      .catch(e => { if (active) setErr(errorMessage(e)); });
+    return () => { active = false; };
+  }, [affectationId]);
+  if (info?.certifie) return <span className="text-xs font-semibold text-emerald-700">Certifié</span>;
+  if (!eligible) return <span className="text-xs text-slate-500">Non éligible</span>;
+  return <div className="flex min-w-44 flex-col gap-1.5">
+    <label className="text-xs text-slate-600">Référence du contrôle réel
+      <input className="w-full rounded border p-1" value={reference} maxLength={300}
+        onChange={e=>setReference(e.target.value)} placeholder="Référence d’audit" />
+    </label>
+    <label className="text-xs text-slate-600">Places physiquement vérifiées
+      <input className="w-full rounded border p-1" type="number" min={1} max={120}
+        value={capaciteControlee} onChange={e=>setCapaciteControlee(e.target.value)} />
+    </label>
+    <label className="flex items-start gap-1 text-xs">
+      <input type="checkbox" checked={confirme} onChange={e=>setConfirme(e.target.checked)} />
+      Je confirme avoir contrôlé le bus et sa capacité réelle.
+    </label>
+    <button className="rounded bg-orange-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50"
+      disabled={busy || !confirme || reference.trim().length<8 ||
+        Number(capaciteControlee)!==capacite}
+      onClick={() => {
+        setBusy(true); setErr('');
+        void messayBusApi.certifierInventaire(affectationId,reference.trim(),Number(capaciteControlee))
+          .then(() => setInfo({certifie:true,reference_audit:reference.trim()}))
+          .catch(e=>setErr(errorMessage(e)))
+          .finally(()=>setBusy(false));
+      }}>
+      {busy ? 'Certification…' : 'Certifier l’inventaire'}
+    </button>
+    {err && <span role="alert" className="text-xs text-red-700">{err}</span>}
+  </div>;
+}
+
 export default function ChefBusAffectations({ gareId, gareName, lignes }: Props) {
   const [overview, setOverview] = useState<BusOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -580,6 +627,7 @@ export default function ChefBusAffectations({ gareId, gareName, lignes }: Props)
                   <th className="p-3">Immatriculation</th>
                   <th className="p-3">Capacité</th>
                   <th className="p-3">Statut</th>
+                  <th className="p-3">Inventaire</th>
                 </tr>
               </thead>
               <tbody>
@@ -594,6 +642,11 @@ export default function ChefBusAffectations({ gareId, gareName, lignes }: Props)
                       {item.capacite_snapshot} places
                     </td>
                     <td className="p-3">{item.statut}</td>
+                    <td className="p-3 align-top">
+                      <CertifierInventaireAction affectationId={item.id}
+                        capacite={item.capacite_snapshot}
+                        eligible={authorized && item.statut === 'PROGRAMME' && item.date_depart >= todayAbidjan()} />
+                    </td>
                   </tr>
                 ))}
               </tbody>

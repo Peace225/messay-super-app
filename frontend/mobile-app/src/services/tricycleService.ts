@@ -1,5 +1,6 @@
 // src/services/tricycleService.ts
 import { Alert } from 'react-native';
+import { courseService } from './courseService';
 
 export interface Tricycle {
   id: string;
@@ -25,7 +26,7 @@ export interface Driver {
 }
 
 type LocationCallback = (data: { lat: number; lng: number }) => void;
-type RideCallback = (data: { driver: Driver }) => void;
+type RideLifecycleEvent = { rideId: string; status?: string; driver?: { id: string; name?: string; phone?: string; vehicle?: string; plate?: string; rating?: number }; lat?: number; lng?: number };
 
 class TricycleServiceManager {
   private driverLocationInterval: ReturnType<typeof setInterval> | null = null;
@@ -49,7 +50,15 @@ class TricycleServiceManager {
   disconnect() {
     this.isConnected = false;
     this.currentRideId = null;
-    
+    this.notifiedAcceptedRide = null;
+    this.notifiedTerminalRide = null;
+    this.acceptSubscribers.clear();
+    this.cancelSubscribers.clear();
+    if (this.lifecycleTimer) {
+      clearInterval(this.lifecycleTimer);
+      this.lifecycleTimer = null;
+    }
+
     if (this.driverLocationInterval) {
       clearInterval(this.driverLocationInterval);
       this.driverLocationInterval = null;
@@ -63,107 +72,113 @@ class TricycleServiceManager {
     console.log('🔌 Déconnecté du service');
   }
 
-  async createRide(rideData: any) {
+  /**
+   * Crée une VRAIE course sur le backend MESSAY. Aucune fausse confirmation.
+   */
+  async createRide(rideData: {
+    pickup?: string;
+    dest?: string;
+    pickupCoords?: { latitude: number; longitude: number } | null;
+    destCoords?: { latitude: number; longitude: number } | null;
+    service?: string;
+  }) {
+    if (rideData.service !== 'course') {
+      throw new Error('Seules les courses passager sont actuellement disponibles.');
+    }
+    const from = rideData.pickupCoords;
+    const to = rideData.destCoords;
+    if (!from || !to || !rideData.dest?.trim()) {
+      throw new Error('Départ et destination géolocalisés obligatoires.');
+    }
+    const course = await courseService.createCourse({
+      departLatitude: from.latitude,
+      departLongitude: from.longitude,
+      departAdresse: rideData.pickup?.trim() || 'Position GPS',
+      destinationLatitude: to.latitude,
+      destinationLongitude: to.longitude,
+      destinationAdresse: rideData.dest.trim(),
+    });
+    if (!course?.id) {
+      throw new Error('Le serveur n’a pas confirmé la création de la course.');
+    }
+    this.setCurrentRideId(course.id);
+    return { rideId: course.id, status: course.statut, course };
+  }
+
+  private lifecycleTimer: ReturnType<typeof setInterval> | null = null;
+  private acceptSubscribers = new Set<(data: RideLifecycleEvent) => void>();
+  private cancelSubscribers = new Set<(data: RideLifecycleEvent) => void>();
+  private notifiedAcceptedRide: string | null = null;
+  private notifiedTerminalRide: string | null = null;
+  private polling = false;
+
+  setCurrentRideId(id: string | null): void {
+    this.currentRideId = id;
+    this.notifiedAcceptedRide = null;
+    this.notifiedTerminalRide = null;
+    if (id) this.startLifecyclePoll();
+  }
+
+  private startLifecyclePoll(): void {
+    if (this.lifecycleTimer) return;
+    this.lifecycleTimer = setInterval(() => { void this.pollLifecycle(); }, 4000);
+  }
+
+  private async pollLifecycle(): Promise<void> {
+    const rideId = this.currentRideId;
+    if (!rideId || this.polling) return;
+    this.polling = true;
     try {
-      if (!this.isConnected) {
-        this.connect();
+      const course = await courseService.getCourseById(rideId);
+      if (this.currentRideId !== rideId) return;
+      if ((course.statut === 'ACCEPTEE' || course.statut === 'EN_COURS') &&
+          course.conducteur?.id && this.notifiedAcceptedRide !== rideId) {
+        this.notifiedAcceptedRide = rideId;
+        const driver = course.conducteur;
+        const event: RideLifecycleEvent = {
+          rideId,
+          status: course.statut,
+          driver: {
+            id: driver.id,
+            name: [driver.user?.prenom, driver.user?.nom].filter(Boolean).join(' '),
+            phone: driver.user?.telephone,
+            vehicle: driver.tricycle?.modele,
+            plate: driver.tricycle?.immatriculation,
+            rating: driver.rating,
+          },
+        };
+        this.acceptSubscribers.forEach(cb => cb(event));
       }
-      
-      console.log('📝 Création course:', rideData);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      this.currentRideId = 'RIDE_' + Date.now();
-      
-      return { 
-        rideId: this.currentRideId, 
-        status: 'searching',
-        createdAt: new Date().toISOString(),
-        ...rideData 
-      };
+      if ((course.statut === 'ANNULEE' || course.statut === 'TERMINEE') &&
+          this.notifiedTerminalRide !== rideId) {
+        this.notifiedTerminalRide = rideId;
+        const event: RideLifecycleEvent = { rideId, status: course.statut };
+        this.cancelSubscribers.forEach(cb => cb(event));
+      }
     } catch (error) {
-      console.error('Erreur createRide:', error);
-      throw error;
+      // Une défaillance réseau ne doit pas être interprétée comme une annulation.
+      console.warn('[MESSAY] Actualisation du statut de course indisponible', error);
+    } finally {
+      this.polling = false;
     }
   }
 
-  onDriverLocation(callback: LocationCallback) {
-    // Nettoie l'ancien interval
-    if (this.driverLocationInterval) {
-      clearInterval(this.driverLocationInterval);
-    }
-
-    // Simulation trajet Yopougon → Plateau
-    let lat = 5.357;
-    let lng = -4.01;
-    let step = 0;
-    const maxSteps = 20;
-    
-    this.driverLocationInterval = setInterval(() => {
-      step++;
-      
-      // Mouvement réaliste avec légère variation
-      lat += 0.0004 + (Math.random() * 0.0002);
-      lng += 0.0003 + (Math.random() * 0.0002);
-      
-      callback({ lat, lng });
-      
-      if (step >= maxSteps) {
-        this.clearDriverLocation();
-      }
-    }, 2000);
-
-    return () => this.clearDriverLocation();
+  onRideAccepted(callback: (event: RideLifecycleEvent) => void): () => void {
+    this.acceptSubscribers.add(callback);
+    this.startLifecyclePoll();
+    return () => this.acceptSubscribers.delete(callback);
   }
 
-  private clearDriverLocation() {
-    if (this.driverLocationInterval) {
-      clearInterval(this.driverLocationInterval);
-      this.driverLocationInterval = null;
-    }
+  onRideCancelled(callback: (event: RideLifecycleEvent) => void): () => void {
+    this.cancelSubscribers.add(callback);
+    this.startLifecyclePoll();
+    return () => this.cancelSubscribers.delete(callback);
   }
 
-  onRideAccepted(callback: RideCallback) {
-    if (this.rideAcceptedTimeout) {
-      clearTimeout(this.rideAcceptedTimeout);
-    }
-
-    // Simule acceptation après 2.5s
-    this.rideAcceptedTimeout = setTimeout(() => {
-      const drivers = [
-        {
-          name: 'Moussa Diabaté',
-          vehicle: 'TVS King',
-          plate: 'AB 1234 CI',
-          phone: '+2250701234567',
-          rating: 4.8,
-        },
-        {
-          name: 'Awa Koné',
-          vehicle: 'Bajaj RE',
-          plate: 'AB 5678 CI',
-          phone: '+2250702345678',
-          rating: 4.9,
-        },
-        {
-          name: 'Ibrahim Traoré',
-          vehicle: 'TVS King',
-          plate: 'AB 9012 CI',
-          phone: '+2250703456789',
-          rating: 4.7,
-        }
-      ];
-      
-      const randomDriver = drivers[Math.floor(Math.random() * drivers.length)];
-      
-      callback({ driver: randomDriver });
-    }, 2500);
-
-    return () => {
-      if (this.rideAcceptedTimeout) {
-        clearTimeout(this.rideAcceptedTimeout);
-        this.rideAcceptedTimeout = null;
-      }
-    };
+  onDriverLocation(_callback: (event: RideLifecycleEvent) => void): () => void {
+    // Les coordonnées de chauffeur doivent venir d’un socket authentifié
+    // et rattaché au rideId réel, jamais d’une simulation GPS.
+    return () => {};
   }
 
   async findNearby(latitude: number, longitude: number): Promise<Tricycle[]> {
@@ -231,25 +246,8 @@ class TricycleServiceManager {
     }
   }
 
-  async requestRide(tricycleId: string, destination?: any) {
-    try {
-      Alert.alert(
-        '✅ Course confirmée', 
-        `Tricycle #${tricycleId} arrive dans 2 min`,
-        [{ text: 'OK', style: 'default' }]
-      );
-      
-      return { 
-        success: true, 
-        rideId: this.currentRideId || 'RIDE_' + Date.now(),
-        tricycleId,
-        timestamp: new Date().toISOString()
-      };
-    } catch (error) {
-      console.error('Erreur requestRide:', error);
-      Alert.alert('Erreur', 'Impossible de commander. Réessayez.');
-      return { success: false, error };
-    }
+  async requestRide(_tricycleId: string, _destination?: unknown) {
+    throw new Error('La réservation par identifiant de tricycle nécessite une route backend certifiée. Utilisez createRide().');
   }
 
   // Méthode utilitaire

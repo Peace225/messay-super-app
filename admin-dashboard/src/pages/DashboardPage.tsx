@@ -1,3 +1,4 @@
+import { SOCKET_URL } from '../config/socket';
 import { useEffect, useState } from 'react';
 import { Users, Car, Ticket, Wallet, Activity } from 'lucide-react';
 import { io } from 'socket.io-client';
@@ -22,7 +23,7 @@ const clientIcon = new L.Icon({
   iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41]
 });
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://192.168.1.73:5000';
+
 
 interface PositionData {
   courseId?: string;
@@ -70,13 +71,16 @@ export default function DashboardPage() {
 
     const fetchStats = async () => {
       try {
-        const response = await api.get('/stats');
-        setStats({
-          chauffeurs: response.data.chauffeurs || 0,
-          courses: response.data.courses || 0,
-          tickets: response.data.tickets || 0,
-          volume: response.data.volume || 0
-        });
+        const response = await api.get<{
+          drivers: { total: number };
+          courses: { total: number };
+        }>('/admin/transport/stats');
+
+        setStats((previous) => ({
+          ...previous,
+          chauffeurs: response.data.drivers.total,
+          courses: response.data.courses.total,
+        }));
       } catch (error) {
         console.error("Erreur stats:", error);
       } finally {

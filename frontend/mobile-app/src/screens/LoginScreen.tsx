@@ -14,6 +14,9 @@ import {
   Dimensions,
   StatusBar,
   ScrollView,
+  Animated,
+  Easing,
+  AccessibilityInfo,
 } from 'react-native';
 
 import axios from 'axios';
@@ -28,7 +31,7 @@ import { authService } from '../services/authService';
 // MESSAY MOBILE - ÉCRAN DE CONNEXION
 // ============================================================
 
-const { width, height } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 
 type ApiErrorResponse = {
   error?: string;
@@ -85,6 +88,65 @@ export default function LoginScreen() {
   } = useAuthStore();
 
   const isBusy = loading || authLoading;
+
+  // Animations strictement visuelles : aucun impact sur authService ou les routes.
+  const entrance = useRef(new Animated.Value(0)).current;
+  const cardEntrance = useRef(new Animated.Value(0)).current;
+  const haloMotion = useRef(new Animated.Value(0)).current;
+  const buttonScale = useRef(new Animated.Value(1)).current;
+  const [focusedField, setFocusedField] = useState<'phone' | 'password' | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    let haloLoop: Animated.CompositeAnimation | undefined;
+    const intro: Animated.CompositeAnimation[] = [];
+
+    AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
+      if (!mounted) return;
+      if (reduceMotion) {
+        entrance.setValue(1);
+        cardEntrance.setValue(1);
+        return;
+      }
+      const first = Animated.timing(entrance, {
+        toValue: 1, duration: 720,
+        easing: Easing.out(Easing.cubic), useNativeDriver: true,
+      });
+      const second = Animated.timing(cardEntrance, {
+        toValue: 1, duration: 800, delay: 170,
+        easing: Easing.out(Easing.cubic), useNativeDriver: true,
+      });
+      intro.push(first, second);
+      first.start();
+      second.start();
+      haloLoop = Animated.loop(Animated.sequence([
+        Animated.timing(haloMotion, {
+          toValue: 1, duration: 4200,
+          easing: Easing.inOut(Easing.sin), useNativeDriver: true,
+        }),
+        Animated.timing(haloMotion, {
+          toValue: 0, duration: 4200,
+          easing: Easing.inOut(Easing.sin), useNativeDriver: true,
+        }),
+      ]));
+      haloLoop.start();
+    }).catch(() => {
+      if (mounted) { entrance.setValue(1); cardEntrance.setValue(1); }
+    });
+
+    return () => {
+      mounted = false;
+      intro.forEach((animation) => animation.stop());
+      haloLoop?.stop();
+    };
+  }, [entrance, cardEntrance, haloMotion]);
+
+  const animateButton = (pressed: boolean) => {
+    Animated.spring(buttonScale, {
+      toValue: pressed ? 0.975 : 1,
+      friction: 6, tension: 130, useNativeDriver: true,
+    }).start();
+  };
 
   // ==========================================================
   // REDIRECTION SELON LE RÔLE
@@ -316,301 +378,221 @@ export default function LoginScreen() {
   };
 
   // ==========================================================
-  // INTERFACE UTILISATEUR
+  // INTERFACE MOTION DESIGN PREMIUM
   // ==========================================================
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
 
-      {/* FOND PREMIUM */}
       <LinearGradient
-        colors={[
-          '#050810',
-          '#0f172a',
-          '#050810',
-        ]}
+        colors={['#081021', '#11182D', '#080C19']}
+        locations={[0, 0.55, 1]}
         style={StyleSheet.absoluteFill}
       />
 
-      {/* EFFETS LUMINEUX */}
-      <View
+      <Animated.View
         pointerEvents="none"
-        style={[
-          styles.glow,
-          {
-            backgroundColor: '#FF8C00',
-            top: -120,
-            left: -80,
-          },
-        ]}
+        style={[styles.ambientGlow, styles.ambientTop, {
+          opacity: haloMotion.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1] }),
+          transform: [{ scale: haloMotion.interpolate({ inputRange: [0, 1], outputRange: [1, 1.13] }) }],
+        }]}
       />
-
-      <View
+      <Animated.View
         pointerEvents="none"
-        style={[
-          styles.glow,
-          {
-            backgroundColor: '#6366f1',
-            bottom: -100,
-            right: -70,
-          },
-        ]}
+        style={[styles.ambientGlow, styles.ambientBottom, {
+          opacity: haloMotion.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0.78] }),
+          transform: [{ scale: haloMotion.interpolate({ inputRange: [0, 1], outputRange: [1.12, 0.95] }) }],
+        }]}
       />
+      <View pointerEvents="none" style={styles.topRibbon}>
+        <LinearGradient
+          colors={['rgba(255,125,21,0.20)', 'rgba(255,125,21,0.015)', 'transparent']}
+          start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
 
       <KeyboardAvoidingView
-        behavior={
-          Platform.OS === 'ios'
-            ? 'padding'
-            : 'height'
-        }
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardContainer}
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         >
-          {/* ================================================
-              LOGO ET IDENTITÉ
-          ================================================ */}
-
-          <View style={styles.header}>
-            <View style={styles.logoWrap}>
-              <LinearGradient
-                colors={[
-                  '#FF8C00',
-                  '#ff6a00',
-                ]}
-                style={styles.logo}
-              >
-                <Ionicons
-                  name="flash"
-                  size={42}
-                  color="#FFFFFF"
-                />
-              </LinearGradient>
-
-              <View style={styles.logoHalo} />
-            </View>
-
-            <Text style={styles.brand}>
-              MESSAY
-            </Text>
-
-            <Text style={styles.tagline}>
-              L'EXCELLENCE EN MOUVEMENT
-            </Text>
-          </View>
-
-          {/* ================================================
-              CARTE DE CONNEXION
-          ================================================ */}
-
-          <View style={styles.card}>
-            <View style={styles.cardTop} />
-
-            <Text style={styles.welcome}>
-              Bon retour
-            </Text>
-
-            <Text style={styles.welcomeSub}>
-              Connectez-vous à votre espace
-            </Text>
-
-            {/* NUMÉRO DE TÉLÉPHONE */}
-
-            <View style={styles.field}>
-              <Text style={styles.label}>
-                Numéro de téléphone
-              </Text>
-
-              <View
-                style={[
-                  styles.inputBox,
-                  telephone.length > 0 &&
-                    styles.inputFocus,
-                ]}
-              >
-                <View style={styles.iconBox}>
-                  <Ionicons
-                    name="call"
-                    size={18}
-                    color="#FF8C00"
-                  />
-                </View>
-
-                <Text style={styles.prefix}>
-                  +225
-                </Text>
-
-                <View style={styles.sep} />
-
-                <TextInput
-                  style={styles.input}
-                  placeholder="07 00 00 00 00"
-                  placeholderTextColor="#475569"
-                  value={telephone}
-                  onChangeText={setTelephone}
-                  keyboardType="phone-pad"
-                  textContentType="telephoneNumber"
-                  autoComplete="tel"
-                  autoCorrect={false}
-                  maxLength={20}
-                  editable={!isBusy}
-                  accessibilityLabel="Numéro de téléphone"
-                />
-              </View>
-            </View>
-
-            {/* MOT DE PASSE */}
-
-            <View style={styles.field}>
-              <Text style={styles.label}>
-                Mot de passe
-              </Text>
-
-              <View
-                style={[
-                  styles.inputBox,
-                  password.length > 0 &&
-                    styles.inputFocus,
-                ]}
-              >
-                <View style={styles.iconBox}>
-                  <Ionicons
-                    name="lock-closed"
-                    size={18}
-                    color="#FF8C00"
-                  />
-                </View>
-
-                <TextInput
-                  style={styles.input}
-                  placeholder="••••••••"
-                  placeholderTextColor="#475569"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="password"
-                  autoComplete="current-password"
-                  editable={!isBusy}
-                  accessibilityLabel="Mot de passe"
-                />
-
-                <TouchableOpacity
-                  onPress={() =>
-                    setShowPassword((previous) => !previous)
-                  }
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    showPassword
-                      ? 'Masquer le mot de passe'
-                      : 'Afficher le mot de passe'
-                  }
+          <Animated.View style={[styles.header, {
+            opacity: entrance,
+            transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
+          }]}>
+            <View style={styles.brandRow}>
+              <View style={styles.brandLogoShell}>
+                <LinearGradient
+                  colors={['#FFB14D', '#FF7900', '#F04E1E']}
+                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                  style={styles.logo}
                 >
-                  <Ionicons
-                    name={
-                      showPassword
-                        ? 'eye-off'
-                        : 'eye'
-                    }
-                    size={20}
-                    color="#64748b"
-                  />
-                </TouchableOpacity>
+                  <Ionicons name="flash" color="#FFFFFF" size={30} />
+                </LinearGradient>
+              </View>
+              <View style={styles.brandTextWrap}>
+                <Text style={styles.brand}>MESSAY</Text>
+                <Text style={styles.tagline}>L'EXCELLENCE EN MOUVEMENT</Text>
               </View>
             </View>
 
-            {/* ACTIONS SECONDAIRES */}
-
-            <View style={styles.actions}>
-              <TouchableOpacity
-                onPress={() =>
-                  router.push('/register')
-                }
-                disabled={isBusy}
-                accessibilityRole="button"
-              >
-                <Text style={styles.linkLeft}>
-                  Créer un compte
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() =>
-                  Alert.alert(
-                    'Mot de passe oublié',
-                    'Contactez le support MESSAY pour obtenir de l’aide.'
-                  )
-                }
-                disabled={isBusy}
-                accessibilityRole="button"
-              >
-                <Text style={styles.linkRight}>
-                  Mot de passe oublié ?
-                </Text>
-              </TouchableOpacity>
+            <View style={styles.eyebrow}>
+              <View style={styles.eyebrowDot}/>
+              <Text style={styles.eyebrowText}>VOTRE ESPACE PERSONNEL</Text>
             </View>
+          </Animated.View>
 
-            {/* BOUTON CONNEXION */}
-
-            <TouchableOpacity
-              onPress={handleLogin}
-              disabled={isBusy}
-              activeOpacity={0.9}
-              style={[
-                styles.btnWrap,
-                isBusy && styles.btnDisabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Se connecter"
+          <Animated.View style={[styles.cardShell, {
+            opacity: cardEntrance,
+            transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }) },
+              { scale: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] }) }],
+          }]}>
+            <LinearGradient
+              colors={['rgba(255,255,255,0.12)', 'rgba(255,139,31,0.33)', 'rgba(107,135,203,0.16)']}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+              style={styles.cardBorder}
             >
               <LinearGradient
-                colors={[
-                  '#FF8C00',
-                  '#ff6a00',
-                ]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.btn}
+                colors={['#1A233A', '#10182A', '#0D1425']}
+                locations={[0, 0.5, 1]}
+                style={styles.card}
               >
-                {isBusy ? (
-                  <ActivityIndicator
-                    color="#FFFFFF"
-                  />
-                ) : (
-                  <View style={styles.btnContent}>
-                    <Text style={styles.btnText}>
-                      SE CONNECTER
-                    </Text>
+                <LinearGradient
+                  colors={['#FFAD45', '#FF7416', 'transparent']}
+                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                  style={styles.cardAccent}
+                />
+                <View style={styles.welcomeIcon}>
+                  <Ionicons name="sparkles-outline" size={17} color="#FFAB4A" />
+                </View>
+                <Text style={styles.welcome}>Heureux de vous revoir<Text style={styles.orangeDot}>.</Text></Text>
+                <Text style={styles.welcomeSub}>Connectez-vous pour reprendre votre voyage.</Text>
 
-                    <Ionicons
-                      name="arrow-forward"
-                      size={20}
-                      color="#FFFFFF"
+                <View style={styles.field}>
+                  <Text style={styles.label}>NUMÉRO DE TÉLÉPHONE</Text>
+                  <View style={[styles.inputBox, focusedField === 'phone' && styles.inputFocus]}>
+                    <View style={styles.iconBox}>
+                      <Ionicons name="call-outline" size={19} color="#FF9C38" />
+                    </View>
+                    <Text style={styles.prefix}>+225</Text>
+                    <View style={styles.sep} />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="07 00 00 00 00"
+                      placeholderTextColor="#758199"
+                      value={telephone}
+                      onChangeText={setTelephone}
+                      onFocus={() => setFocusedField('phone')}
+                      onBlur={() => setFocusedField(null)}
+                      keyboardType="phone-pad"
+                      textContentType="telephoneNumber"
+                      autoComplete="tel"
+                      autoCorrect={false}
+                      maxLength={20}
+                      editable={!isBusy}
+                      accessibilityLabel="Numéro de téléphone"
                     />
                   </View>
-                )}
+                </View>
+
+                <View style={styles.field}>
+                  <Text style={styles.label}>MOT DE PASSE</Text>
+                  <View style={[styles.inputBox, focusedField === 'password' && styles.inputFocus]}>
+                    <View style={styles.iconBox}>
+                      <Ionicons name="lock-closed-outline" size={20} color="#FF9C38" />
+                    </View>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="••••••••"
+                      placeholderTextColor="#758199"
+                      value={password}
+                      onChangeText={setPassword}
+                      onFocus={() => setFocusedField('password')}
+                      onBlur={() => setFocusedField(null)}
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      textContentType="password"
+                      autoComplete="current-password"
+                      editable={!isBusy}
+                      accessibilityLabel="Mot de passe"
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowPassword((previous) => !previous)}
+                      hitSlop={12}
+                      style={styles.eyeButton}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                    >
+                      <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={22} color="#A6B2CC" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.actions}>
+                  <TouchableOpacity
+                    onPress={() => router.push('/register')}
+                    disabled={isBusy}
+                    accessibilityRole="button"
+                    accessibilityLabel="Créer un compte"
+                  >
+                    <Text style={styles.linkLeft}>Créer un compte</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => Alert.alert('Mot de passe oublié', 'Contactez le support MESSAY pour obtenir de l’aide.')}
+                    disabled={isBusy}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.linkRight}>Mot de passe oublié ?</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Animated.View style={[styles.btnWrap, { transform: [{ scale: buttonScale }] }, isBusy && styles.btnDisabled]}>
+                  <TouchableOpacity
+                    onPress={handleLogin}
+                    onPressIn={() => animateButton(true)}
+                    onPressOut={() => animateButton(false)}
+                    disabled={isBusy}
+                    activeOpacity={1}
+                    accessibilityRole="button"
+                    accessibilityLabel="Se connecter"
+                    style={styles.btnTouch}
+                  >
+                    <LinearGradient
+                      colors={['#FFA526', '#FF8008', '#F4571F']}
+                      start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                      style={styles.btn}
+                    >
+                      {isBusy ? <ActivityIndicator color="#FFFFFF" /> : (
+                        <View style={styles.btnContent}>
+                          <Text style={styles.btnText}>SE CONNECTER</Text>
+                          <View style={styles.arrowCircle}>
+                            <Ionicons name="arrow-forward" size={21} color="#FFFFFF" />
+                          </View>
+                        </View>
+                      )}
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Animated.View>
+
+                <View style={styles.secure}>
+                  <Ionicons name="shield-checkmark-outline" size={15} color="#88D5AD" />
+                  <Text style={styles.secureText}>Connexion sécurisée</Text>
+                </View>
               </LinearGradient>
-            </TouchableOpacity>
-
-            {/* INDICATEUR SÉCURITÉ */}
-
-            <View style={styles.secure}>
-              <Ionicons
-                name="shield-checkmark"
-                size={13}
-                color="#22c55e"
-              />
-
-              <Text style={styles.secureText}>
-                Connexion chiffrée HTTPS
-              </Text>
-            </View>
+            </LinearGradient>
+          </Animated.View>
+          <View style={styles.footer}>
+            <View style={styles.footerLine} />
+            <Text style={styles.footerText}>MESSAY  •  L'EXCELLENCE EN MOUVEMENT</Text>
+            <View style={styles.footerLine} />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -618,239 +600,54 @@ export default function LoginScreen() {
   );
 }
 
-// ============================================================
-// STYLES - MESSAY PREMIUM
-// ============================================================
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#050810',
-  },
-
-  keyboardContainer: {
-    flex: 1,
-  },
-
-  glow: {
-    position: 'absolute',
-    width: width * 0.85,
-    height: width * 0.85,
-    borderRadius: 999,
-    opacity: 0.14,
-  },
-
-  scroll: {
-    paddingHorizontal: 24,
-    paddingTop: height * 0.09,
-    paddingBottom: 40,
-    flexGrow: 1,
-    justifyContent: 'center',
-  },
-
-  header: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-
-  logoWrap: {
-    position: 'relative',
-  },
-
-  logo: {
-    width: 88,
-    height: 88,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#FF8C00',
-    shadowOpacity: 0.5,
-    shadowRadius: 24,
-    elevation: 12,
-  },
-
-  logoHalo: {
-    position: 'absolute',
-    width: 110,
-    height: 110,
-    borderRadius: 34,
-    borderWidth: 1,
-    borderColor: 'rgba(255,140,0,0.18)',
-    top: -11,
-    left: -11,
-  },
-
-  brand: {
-    fontSize: 38,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    letterSpacing: 6,
-    marginTop: 18,
-  },
-
-  tagline: {
-    fontSize: 11,
-    color: '#94a3b8',
-    marginTop: 6,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-  },
-
-  card: {
-    backgroundColor: 'rgba(15,23,42,0.75)',
-    borderRadius: 30,
-    padding: 26,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-  },
-
-  cardTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 2,
-    backgroundColor: '#FF8C00',
-    opacity: 0.5,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-  },
-
-  welcome: {
-    color: '#FFFFFF',
-    fontSize: 24,
-    fontWeight: '800',
-  },
-
-  welcomeSub: {
-    color: '#64748b',
-    fontSize: 14,
-    marginTop: 4,
-    marginBottom: 26,
-  },
-
-  field: {
-    marginBottom: 18,
-  },
-
-  label: {
-    color: '#94a3b8',
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    marginBottom: 9,
-    letterSpacing: 0.6,
-  },
-
-  inputBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#020617',
-    height: 58,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#1e293b',
-    paddingHorizontal: 8,
-  },
-
-  inputFocus: {
-    borderColor: '#FF8C00',
-    backgroundColor: 'rgba(255,140,0,0.04)',
-  },
-
-  iconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,140,0,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 4,
-  },
-
-  prefix: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-    fontSize: 16,
-    marginLeft: 12,
-  },
-
-  sep: {
-    width: 1,
-    height: 24,
-    backgroundColor: '#1e293b',
-    marginHorizontal: 12,
-  },
-
-  input: {
-    flex: 1,
-    minWidth: 0,
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '500',
-  },
-
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 4,
-    marginBottom: 28,
-  },
-
-  linkLeft: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-
-  linkRight: {
-    color: '#FF8C00',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-
-  btnWrap: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    shadowColor: '#FF8C00',
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 8,
-  },
-
-  btnDisabled: {
-    opacity: 0.65,
-  },
-
-  btn: {
-    height: 58,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  btnContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-
-  btnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-
-  secure: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 18,
-  },
-
-  secureText: {
-    color: '#64748b',
-    fontSize: 11,
-  },
+  container: { flex: 1, backgroundColor: '#080D1B' },
+  keyboardContainer: { flex: 1 },
+  scroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, paddingTop: 32, paddingBottom: 34 },
+  ambientGlow: { position: 'absolute', width: width * 1.1, height: width * 1.1, borderRadius: 999 },
+  ambientTop: { top: -width * 0.42, left: -width * 0.40, backgroundColor: '#A7470B', opacity: 0.12 },
+  ambientBottom: { bottom: -width * 0.45, right: -width * 0.45, backgroundColor: '#2B3872', opacity: 0.24 },
+  topRibbon: { position: 'absolute', top: 0, left: 0, right: 0, height: 275 },
+  header: { marginBottom: 27, paddingHorizontal: 8 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
+  brandLogoShell: { padding: 4, borderRadius: 25, borderWidth: 1, borderColor: 'rgba(255,148,52,0.48)', backgroundColor: 'rgba(255,148,52,0.08)' },
+  logo: { width: 66, height: 66, borderRadius: 19, alignItems: 'center', justifyContent: 'center', shadowColor: '#FF800D', shadowOpacity: 0.45, shadowRadius: 22, elevation: 10 },
+  brandTextWrap: { flex: 1 },
+  brand: { fontSize: 36, fontWeight: '900', letterSpacing: 2, color: '#FFFFFF' },
+  tagline: { fontSize: 9, fontWeight: '800', letterSpacing: 1.25, color: '#C4CDDF', marginTop: 1 },
+  eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 26 },
+  eyebrowDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#FF921D', shadowColor: '#FF921D', shadowRadius: 8, shadowOpacity: 0.8 },
+  eyebrowText: { fontSize: 11, letterSpacing: 2.2, fontWeight: '800', color: '#FBB16D' },
+  cardShell: { borderRadius: 31, shadowColor: '#FF761C', shadowRadius: 22, shadowOpacity: 0.15, elevation: 12 },
+  cardBorder: { borderRadius: 31, padding: 1.5 },
+  card: { borderRadius: 30, paddingHorizontal: 23, paddingTop: 26, paddingBottom: 23, overflow: 'hidden' },
+  cardAccent: { height: 3, position: 'absolute', left: 0, right: 0, top: 0 },
+  welcomeIcon: { height: 35, width: 35, borderRadius: 12, backgroundColor: 'rgba(255,139,30,0.11)', borderWidth: 1, borderColor: 'rgba(255,146,30,0.26)', justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
+  welcome: { fontSize: 25, fontWeight: '900', lineHeight: 32, color: '#FFFFFF', letterSpacing: -0.5 },
+  orangeDot: { color: '#FF921D' },
+  welcomeSub: { color: '#AAB7CD', fontSize: 13, marginTop: 7, marginBottom: 28, lineHeight: 19 },
+  field: { marginBottom: 18 },
+  label: { color: '#CBD4E4', fontSize: 10, fontWeight: '800', letterSpacing: 1.3, marginBottom: 10 },
+  inputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#090F1E', borderRadius: 17, height: 58, borderWidth: 1.2, borderColor: '#34425B', paddingHorizontal: 7 },
+  inputFocus: { borderColor: '#FFA344', backgroundColor: '#111B2D', shadowColor: '#FF8B26', shadowOpacity: 0.19, shadowRadius: 12, elevation: 3 },
+  iconBox: { width: 42, height: 42, borderRadius: 12, backgroundColor: '#2B231E', borderWidth: 1, borderColor: 'rgba(255,145,37,0.11)', justifyContent: 'center', alignItems: 'center', marginRight: 11 },
+  prefix: { fontSize: 17, fontWeight: '800', color: '#FFFFFF' },
+  sep: { height: 24, width: 1, backgroundColor: '#3A4760', marginHorizontal: 12 },
+  input: { flex: 1, minWidth: 0, color: '#FFFFFF', fontSize: 15, fontWeight: '600', paddingVertical: 0 },
+  eyeButton: { paddingVertical: 10, paddingHorizontal: 7 },
+  actions: { marginTop: 4, marginBottom: 25, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
+  linkLeft: { color: '#F2F5FC', fontWeight: '700', fontSize: 12 },
+  linkRight: { color: '#FFAD52', fontWeight: '800', fontSize: 12 },
+  btnWrap: { borderRadius: 19, overflow: 'hidden', shadowColor: '#FF7A0D', shadowOpacity: 0.45, shadowRadius: 18, elevation: 9 },
+  btnDisabled: { opacity: 0.58 },
+  btnTouch: { borderRadius: 19, overflow: 'hidden' },
+  btn: { height: 61, justifyContent: 'center', paddingHorizontal: 17 },
+  btnContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '900', letterSpacing: 1.15 },
+  arrowCircle: { position: 'absolute', right: 0, width: 35, height: 35, borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.40)', backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
+  secure: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 17, gap: 7 },
+  secureText: { color: '#A8B7CC', fontSize: 11, fontWeight: '600' },
+  footer: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 9, marginTop: 27 },
+  footerLine: { height: 1, width: 18, backgroundColor: '#4D5972' },
+  footerText: { color: '#7F8DA6', fontSize: 9, fontWeight: '700', letterSpacing: 1.1 },
 });

@@ -1,3 +1,4 @@
+import { SOCKET_URL } from '../../config/socket';
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import {
@@ -8,7 +9,7 @@ import {
   Building2
 } from 'lucide-react';
 
-const socket = io('http://127.0.0.1:5000', {
+const socket = io(SOCKET_URL, {
   transports: ['websocket'],
   reconnection: true,
   reconnectionDelay: 1000,

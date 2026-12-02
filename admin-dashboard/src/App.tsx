@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import DashboardLayout from './components/DashboardLayout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import CompaniesPage from './pages/CompaniesPage';
 import { useAuthStore } from './store/authStore';
 
 // Importation correcte depuis le dossier components
@@ -41,6 +42,9 @@ export default function App() {
         {/* Page d'accueil du Dashboard */}
         <Route index element={<DashboardPage />} />
         
+        {/* Approbation des compagnies partenaires */}
+        <Route path="compagnies" element={<CompaniesPage />} />
+
         {/* Logistique */}
         <Route path="logistique/tricycles" element={<TricyclesModule />} />
         <Route path="logistique/tickets-bus" element={<BusTicketsModule />} />

@@ -1,3 +1,4 @@
+import { SOCKET_URL } from '../../config/socket';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   UserPlus, Search, Edit2, Trash2, Shield,
@@ -6,7 +7,7 @@ import {
 } from 'lucide-react';
 import { io } from 'socket.io-client';
 
-const socket = io('http://127.0.0.1:5000');
+const socket = io(SOCKET_URL);
 
 export const ChauffeursModule: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');

@@ -1,3 +1,4 @@
+import { SOCKET_URL } from '../config/socket';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 
 import { io, Socket } from 'socket.io-client';
@@ -16,7 +17,7 @@ import {
 
 // --- CONFIG ---
 
-const SOCKET_URL = 'http://127.0.0.1:5000';
+
 
 
 

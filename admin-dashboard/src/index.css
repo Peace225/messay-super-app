@@ -15,3 +15,11 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+/* Navigation et tableaux utilisables sur petits écrans. */
+html { min-width: 0; }
+body { min-width: 0; }
+#root { min-height: 100vh; }
+@media (prefers-reduced-motion: reduce) {
+  #messay-admin-sidebar, #messay-admin-sidebar * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

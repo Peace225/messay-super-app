@@ -1,11 +1,18 @@
-import { useState, useEffect, useRef } from 'react';
-import { Bell, Search, User, LogOut, Settings, UserCircle, Trash2, Zap, Command } from 'lucide-react';
+import { SOCKET_URL } from '../config/socket';
+import { useState, useEffect, useRef, type RefObject } from 'react';
+import { Bell, Search, User, LogOut, Settings, UserCircle, Trash2, Zap, Command, Menu } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { useAuthStore } from '../store/authStore';
 
-const socket = io('http://localhost:5000');
+const socket = io(SOCKET_URL);
 
-export default function Header() {
+type HeaderProps = {
+  onMenuClick: () => void;
+  mobileMenuOpen: boolean;
+  menuButtonRef: RefObject<HTMLButtonElement>;
+};
+
+export default function Header({ onMenuClick, mobileMenuOpen, menuButtonRef }: HeaderProps) {
   const { user, logout } = useAuthStore();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotifyOpen, setIsNotifyOpen] = useState(false);
@@ -41,21 +48,32 @@ export default function Header() {
   };
 
   return (
-    <header className="sticky top-0 z-40 h-[72px] w-full">
+    <header className="sticky top-0 z-30 h-[68px] w-full sm:h-[72px]">
       {/* Glass background */}
       <div className="absolute inset-0 bg-[#050507]/80 backdrop-blur-2xl border-b border-white/[0.06]" />
       <div className="absolute inset-0 bg-gradient-to-r from-orange-500/[0.02] via-transparent to-transparent pointer-events-none" />
 
-      <div className="relative h-full flex items-center justify-between px-6 lg:px-8">
+      <div className="relative h-full flex min-w-0 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
+        <button
+          ref={menuButtonRef}
+          type="button"
+          aria-label={mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+          aria-controls="messay-admin-sidebar"
+          aria-expanded={mobileMenuOpen}
+          onClick={onMenuClick}
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 text-white/85 transition-colors hover:border-orange-400/40 hover:bg-orange-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-400 lg:hidden"
+        >
+          <Menu size={21} />
+        </button>
         {/* Search */}
-        <div className="flex-1 max-w-[560px]">
+        <div className="min-w-0 flex-1 max-w-[560px]">
           <div className="group relative">
             <div className="absolute inset-0 bg-gradient-to-r from-orange-500/0 via-orange-500/5 to-orange-500/0 rounded-2xl blur-xl opacity-0 group-focus-within:opacity-100 transition-opacity" />
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/30 group-focus-within:text-orange-400 transition-colors z-10" size={18} />
             <input
               type="text"
               placeholder="Rechercher chauffeur, course, ticket..."
-              className="relative w-full h-11 pl-10 pr-24 bg-white/[0.03] border border-white/[0.08] rounded-2xl text-[13.5px] text-white placeholder-white/30 outline-none transition-all hover:bg-white/[0.05] hover:border-white/[0.12] focus:bg-white/[0.06] focus:border-orange-500/50 focus:ring-4 focus:ring-orange-500/10"
+              className="relative w-full h-10 sm:h-11 pl-10 pr-3 sm:pr-24 bg-white/[0.03] border border-white/[0.08] rounded-2xl text-[13.5px] text-white placeholder-white/30 outline-none transition-all hover:bg-white/[0.05] hover:border-white/[0.12] focus:bg-white/[0.06] focus:border-orange-500/50 focus:ring-4 focus:ring-orange-500/10"
             />
             <div className="absolute right-2 top-1/2 -translate-y-1/2 hidden sm:flex items-center gap-1">
               <kbd className="px-1.5 py-1 text-[10px] font-medium bg-white/10 border border-white/10 rounded-lg text-white/40 flex items-center gap-1">
@@ -65,7 +83,7 @@ export default function Header() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           {/* Notifications */}
           <div className="relative" ref={notifyRef}>
             <button
@@ -88,7 +106,7 @@ export default function Header() {
             </button>
 
             {isNotifyOpen && (
-              <div className="absolute right-0 top-full mt-3 w-[360px] overflow-hidden rounded-[24px] bg-[#0B0B0F]/95 backdrop-blur-2xl border border-white/10 shadow-2xl shadow-black/50 animate-in slide-in-from-top-2 duration-200">
+              <div className="absolute right-[-48px] sm:right-0 top-full mt-3 w-[min(340px,calc(100vw-24px))] sm:w-[360px] overflow-hidden rounded-[24px] bg-[#0B0B0F]/95 backdrop-blur-2xl border border-white/10 shadow-2xl shadow-black/50 animate-in slide-in-from-top-2 duration-200">
                 <div className="absolute inset-0 bg-gradient-to-b from-orange-500/[0.03] to-transparent pointer-events-none" />
 
                 <div className="relative px-5 py-4 border-b border-white/5 flex items-center justify-between">
@@ -142,7 +160,7 @@ export default function Header() {
             )}
           </div>
 
-          <div className="w-px h-7 bg-white/10" />
+          <div className="hidden sm:block w-px h-7 bg-white/10" />
 
           {/* Profile */}
           <div className="relative" ref={profileRef}>
@@ -172,7 +190,7 @@ export default function Header() {
             </button>
 
             {isProfileOpen && (
-              <div className="absolute right-0 top-full mt-3 w-[260px] overflow-hidden rounded-[20px] bg-[#0B0B0F]/95 backdrop-blur-2xl border border-white/10 shadow-2xl shadow-black/50 animate-in slide-in-from-top-2 duration-200">
+              <div className="absolute right-0 top-full mt-3 w-[min(260px,calc(100vw-24px))] overflow-hidden rounded-[20px] bg-[#0B0B0F]/95 backdrop-blur-2xl border border-white/10 shadow-2xl shadow-black/50 animate-in slide-in-from-top-2 duration-200">
                 <div className="p-1">
                   <div className="px-3 py-3 mb-1">
                     <p className="text-[10px] font-bold text-white/40 uppercase tracking-widest mb-1">Compte</p>

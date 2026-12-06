@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import axios from 'axios';
-import { otpAuthService } from '../services/otpAuthService';
+import { passengerAuthService } from '../services/passengerAuthService';
 import { useAuthStore } from '../store/authStore';
 
 type Step = 0 | 1 | 2;
@@ -40,10 +40,9 @@ export default function RegisterScreen() {
   const [step, setStep] = useState<Step>(0);
   const [nom, setNom] = useState('');
   const [telephone, setTelephone] = useState('');
-  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [resendAfter, setResendAfter] = useState(0);
-  const [verifiedPhone, setVerifiedPhone] = useState<string | null>(null);
   const inFlight = useRef(false);
   const slide = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(1)).current;
@@ -86,81 +85,115 @@ export default function RegisterScreen() {
     });
   }, [opacity, progressAnimation, slide, step]);
 
-  const requestCode = useCallback(async (resend = false) => {
-    if (inFlight.current) return;
-    const formatted = normalizeIvoryCoastPhone(telephone);
-    if (!formatted) {
-      Alert.alert('Numéro invalide', 'Saisissez un numéro mobile ivoirien valide à 10 chiffres.');
-      return;
-    }
-    if (resend && Date.now() < resendAfter) {
-      Alert.alert('Veuillez patienter', 'Un code a déjà été demandé récemment.');
-      return;
-    }
-    inFlight.current = true;
-    setLoading(true);
-    try {
-      const result = await otpAuthService.requestCode(formatted);
-      setVerifiedPhone(formatted);
-      setCode('');
-      setResendAfter(Date.now() + Math.max(30, result.retryAfterSeconds ?? 60) * 1000);
-      goToStep(2);
-      Alert.alert('SMS demandé', `Saisissez le code reçu au ${formatted} dès sa réception.`);
-    } catch (error) {
-      Alert.alert('SMS non envoyé', errorMessage(error));
-    } finally {
-      inFlight.current = false;
-      setLoading(false);
-    }
-  }, [telephone, resendAfter, goToStep]);
+  const registerPassenger = async () => {
+    if (inFlight.current || transitioning) return;
 
-  const verify = useCallback(async () => {
-    if (inFlight.current) return;
-    if (!verifiedPhone || verifiedPhone !== normalizeIvoryCoastPhone(telephone)) {
-      Alert.alert('Numéro modifié', 'Demandez un nouveau code pour votre numéro.');
-      goToStep(1);
+    const formatted = normalizeIvoryCoastPhone(telephone);
+
+    if (!formatted) {
+      Alert.alert('Numéro invalide', 'Saisissez un numéro mobile ivoirien valide.');
       return;
     }
-    if (!/^\d{6}$/.test(code)) {
-      Alert.alert('Code incomplet', 'Entrez les six chiffres reçus par SMS.');
+
+    if (nom.trim().length < 2) {
+      Alert.alert('Nom requis', 'Saisissez votre nom complet.');
       return;
     }
+
+    if (password.length < 8 || password.length > 128) {
+      Alert.alert('Mot de passe invalide', 'Utilisez entre 8 et 128 caractères.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      Alert.alert('Confirmation incorrecte', 'Les mots de passe sont différents.');
+      return;
+    }
+
     inFlight.current = true;
     setLoading(true);
+    let accountCreated = false;
+
     try {
-      // Le serveur doit vérifier le code à usage unique et créer un USER,
-      // sans accepter un rôle transmis depuis le téléphone.
-      const result = await otpAuthService.verifyAndRegister({
-        telephone: verifiedPhone,
-        code,
+      await passengerAuthService.register({
         nom: nom.trim(),
+        telephone: formatted,
+        password,
       });
-      // Le backend a confirmé l'OTP et retourné utilisateur + access/refresh tokens.
-      // Enregistrer la session complète AVANT de naviguer vers l'accueil.
-      await setSession({
-        user: result.user,
-        accessToken: result.accessToken,
-        refreshToken: result.refreshToken,
-      });
-      setCode('');
+
+      accountCreated = true;
+
+      // Le backend authentifie le compte réellement créé.
+      const session = await passengerAuthService.login(
+        formatted,
+        password
+      );
+
+      if (session.user.isVerified !== false) {
+        throw new Error('Statut du nouveau compte inattendu.');
+      }
+
+      await setSession(session);
+
+      setPassword('');
+      setConfirmPassword('');
       router.replace('/(tabs)');
     } catch (error) {
-      Alert.alert('Vérification impossible', errorMessage(error));
+      if (accountCreated) {
+        Alert.alert(
+          'Compte créé',
+          'Votre compte est enregistré, mais la connexion automatique a échoué. Connectez-vous avec votre numéro et votre mot de passe.',
+          [
+            {
+              text: 'Se connecter',
+              onPress: () => router.replace('/(auth)/login'),
+            },
+          ]
+        );
+      } else {
+        const status = axios.isAxiosError(error)
+          ? error.response?.status
+          : undefined;
+
+        if (status === 409) {
+          Alert.alert(
+            'Numéro déjà enregistré',
+            'Ce numéro possède déjà un compte. Utilisez la connexion.',
+            [
+              {
+                text: 'Se connecter',
+                onPress: () => router.replace('/(auth)/login'),
+              },
+              { text: 'Fermer' },
+            ]
+          );
+        } else {
+          Alert.alert('Inscription impossible', errorMessage(error));
+        }
+      }
     } finally {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [code, nom, router, telephone, verifiedPhone, goToStep, setSession]);
+  };
 
   const next = () => {
-    if (transitioning) return;
+    if (transitioning || loading) return;
+
     if (step === 0) {
-      if (nom.trim().length < 2) return Alert.alert('Nom requis', 'Entrez votre nom complet.');
+      if (nom.trim().length < 2) {
+        Alert.alert('Nom requis', 'Entrez votre nom complet.');
+        return;
+      }
       goToStep(1);
     } else if (step === 1) {
-      void requestCode();
+      if (!normalizeIvoryCoastPhone(telephone)) {
+        Alert.alert('Numéro invalide', 'Saisissez un numéro ivoirien valide.');
+        return;
+      }
+      goToStep(2);
     } else {
-      void verify();
+      void registerPassenger();
     }
   };
 
@@ -193,26 +226,55 @@ export default function RegisterScreen() {
           </View>
           <Animated.View style={{ opacity, transform: [{ translateX: slide }] }}>
           <Text style={styles.stepLabel}>ÉTAPE {step + 1} SUR 3</Text>
-          <Text style={styles.heading}>{step === 0 ? 'Comment vous appelez-vous ?' : step === 1 ? 'Votre numéro de téléphone' : 'Vérifiez votre numéro'}</Text>
-          <Text style={styles.description}>{step === 0 ? 'Votre nom sera utilisé pour vos réservations.' : step === 1 ? 'Nous vous enverrons un code SMS pour sécuriser votre compte.' : `Entrez le code à 6 chiffres envoyé au ${verifiedPhone ?? ''}.`}</Text>
+          <Text style={styles.heading}>{step === 0 ? 'Comment vous appelez-vous ?' : step === 1 ? 'Votre numéro de téléphone' : 'Sécurisez votre compte'}</Text>
+          <Text style={styles.description}>{step === 0 ? 'Votre nom sera utilisé pour vos réservations.' : step === 1 ? 'Votre numéro sera enregistré sur votre compte.' : 'Choisissez un mot de passe pour accéder à MESSAY.'}</Text>
           <View style={styles.card}>
             {step === 0 && <View><Text style={styles.label}>Nom complet</Text><TextInput style={styles.input} placeholder="Ex. Aminata Koné" placeholderTextColor="#7D8DA9" value={nom} onChangeText={setNom} autoCapitalize="words" maxLength={100} autoCorrect={false} editable={!loading} autoFocus /></View>}
             {step === 1 && <View><Text style={styles.label}>Téléphone mobile</Text><View style={styles.phoneRow}><Text style={styles.prefix}>+225</Text><TextInput style={[styles.input, styles.phoneInput]} placeholder="07 00 00 00 00" placeholderTextColor="#7D8DA9" keyboardType="phone-pad" value={telephone} onChangeText={setTelephone} maxLength={20} editable={!loading} autoComplete="tel" /></View></View>}
-            {step === 2 && <View><Text style={styles.label}>Code reçu par SMS</Text><TextInput style={[styles.input, styles.otpInput]} placeholder="000000" placeholderTextColor="#7D8DA9" keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="sms-otp" value={code} onChangeText={v => setCode(v.replace(/\D/g, '').slice(0, 6))} maxLength={6} editable={!loading} />
-              <TouchableOpacity disabled={loading || transitioning} onPress={() => void requestCode(true)} style={styles.resend}><Text style={styles.link}>Renvoyer le code</Text></TouchableOpacity>
-            </View>}
+            {step === 2 && (
+              <View>
+                <Text style={styles.label}>Mot de passe</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="8 caractères minimum"
+                  placeholderTextColor="#7D8DA9"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  maxLength={128}
+                  editable={!loading}
+                />
+                <Text style={[styles.label, { marginTop: 18 }]}>
+                  Confirmer le mot de passe
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Confirmez votre mot de passe"
+                  placeholderTextColor="#7D8DA9"
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  secureTextEntry
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  maxLength={128}
+                  editable={!loading}
+                />
+              </View>
+            )}
             <TouchableOpacity disabled={loading || transitioning} onPress={next} accessibilityRole="button" style={styles.action}>
               <LinearGradient colors={['#FF8C00', '#F97316']} style={styles.actionGradient}>
-                {loading ? <ActivityIndicator color="white" /> : <><Text style={styles.actionText}>{step === 0 ? 'SUIVANT' : step === 1 ? 'RECEVOIR MON CODE' : 'VALIDER MON CODE'}</Text><Ionicons name="arrow-forward" size={20} color="white" /></>}
+                {loading ? <ActivityIndicator color="white" /> : <><Text style={styles.actionText}>{step === 0 ? 'SUIVANT' : step === 1 ? 'SUIVANT' : 'CRÉER MON COMPTE'}</Text><Ionicons name="arrow-forward" size={20} color="white" /></>}
               </LinearGradient>
             </TouchableOpacity>
             <View style={styles.bottomNav}>
-              {step > 0 && <TouchableOpacity disabled={loading || transitioning} onPress={() => { goToStep(step === 2 ? 1 : 0); setCode(''); }}><Text style={styles.link}>← Retour</Text></TouchableOpacity>}
-              <TouchableOpacity disabled={loading || transitioning} onPress={() => router.replace('/(auth)/login')}><Text style={styles.secondary}>Accès conducteur / admin <Text style={styles.link}>Connexion</Text></Text></TouchableOpacity>
+              {step > 0 && <TouchableOpacity disabled={loading || transitioning} onPress={() => goToStep(step === 2 ? 1 : 0)}><Text style={styles.link}>← Retour</Text></TouchableOpacity>}
+              <TouchableOpacity disabled={loading || transitioning} onPress={() => router.replace('/(auth)/login')}><Text style={styles.secondary}>Déjà inscrit ? <Text style={styles.link}>Connexion</Text></Text></TouchableOpacity>
             </View>
           </View>
           </Animated.View>
-          <Text style={styles.foot}>Inscription passager • Aucun mot de passe requis</Text>
+          <Text style={styles.foot}>Inscription passager • Numéro non vérifié par SMS</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

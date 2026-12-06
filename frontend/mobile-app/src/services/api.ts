@@ -63,7 +63,7 @@ function isAuthEndpoint(url?: string): boolean {
     // Le chemin brut est exploitable pour la vérification ci-dessous.
   }
 
-  return /(?:^|\/)auth\/(?:login|register|refresh|verify-otp|otp\/(?:request|verify))(?:\/|$)/i.test(
+  return /(?:^|\/)auth\/(?:login|register|passenger\/register|refresh|verify-otp|otp\/(?:request|verify))(?:\/|$)/i.test(
     pathname
   );
 }

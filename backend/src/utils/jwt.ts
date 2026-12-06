@@ -119,12 +119,25 @@ function isUserRole(value: unknown): value is UserRole {
   );
 }
 
+function hasValidIdentity(
+  email: unknown,
+  telephone: unknown
+): boolean {
+  if (typeof email !== 'string') return false;
+
+  if (email.trim().length > 0) return true;
+
+  return (
+    typeof telephone === 'string' &&
+    /^\+2250[157]\d{8}$/.test(telephone)
+  );
+}
+
 function validPayload(payload: TokenPayload): void {
   if (
     typeof payload.userId !== 'string' ||
     !payload.userId.trim() ||
-    typeof payload.email !== 'string' ||
-    !payload.email.trim() ||
+    !hasValidIdentity(payload.email, payload.telephone) ||
     !isUserRole(payload.role)
   ) {
     throw new Error('Données utilisateur invalides pour le JWT');
@@ -210,8 +223,7 @@ function verifyToken(
     typeof decoded === 'string' ||
     typeof decoded.userId !== 'string' ||
     !decoded.userId.trim() ||
-    typeof decoded.email !== 'string' ||
-    !decoded.email.trim() ||
+    !hasValidIdentity(decoded.email, decoded.telephone) ||
     !isUserRole(decoded.role) ||
     decoded.tokenType !== tokenType
   ) {

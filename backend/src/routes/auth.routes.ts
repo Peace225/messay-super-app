@@ -1,3 +1,4 @@
+import { loginRateLimiter } from '../middleware/loginRateLimit';
 import { Router } from 'express';
 import { AuthController } from '../controllers/auth.controller';
 import { authenticate } from '../middleware/auth';
@@ -16,6 +17,13 @@ const authController = new AuthController();
  * - Création de conducteurs : administration uniquement.
  */
 
+// Inscription provisoire sans SMS : passagers uniquement.
+// Le contrôleur valide les données et impose le rôle USER.
+// Le téléphone reste non vérifié en base.
+router.post('/passenger/register', otpRequestLimiter, (req, res) =>
+  authController.register(req, res)
+);
+
 // L'ancienne inscription publique contournerait la preuve de possession
 // du téléphone. Désactivée par défaut ; autorisation explicite uniquement
 // durant une transition contrôlée. NE PAS activer en production.
@@ -30,7 +38,7 @@ router.post('/register', (req, res) => {
 });
 
 // Connexion historique des conducteurs et administrateurs.
-router.post('/login', (req, res) => authController.login(req, res));
+router.post('/login', loginRateLimiter, (req, res) => authController.login(req, res));
 
 // Ancienne route : conservée pour les clients existants.
 router.post('/verify-otp', otpVerifyLimiter, (req, res) =>

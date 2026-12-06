@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthStore } from '../src/store/authStore';
-import { View, ActivityIndicator, Text } from 'react-native';
 
 const queryClient = new QueryClient();
 
@@ -62,17 +61,6 @@ export default function RootLayout() {
       }
     }
   }, [isAuthenticated, user, segments, isLoading, navigationState?.key]);
-
-  if (isLoading ||!navigationState?.key) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#050810' }}>
-        <ActivityIndicator size="large" color="#FF8C00" />
-        <Text style={{ color: '#94a3b8', marginTop: 20, fontWeight: '700', letterSpacing: 1 }}>
-          MESSAY LOGISTICS
-        </Text>
-      </View>
-    );
-  }
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -50,6 +50,7 @@ function createTokens(user: User) {
   const payload = {
     userId: user.id,
     email: user.email ?? '',
+    telephone: user.telephone,
     role: user.role,
   };
 

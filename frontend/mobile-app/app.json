@@ -98,25 +98,18 @@
       ],
       [
         "expo-build-properties",
-  {
-    "android": {
-      "compileSdkVersion": 37,
-      "targetSdkVersion": 36,
-      "minSdkVersion": 24
-    },
-    "ios": {
-      "deploymentTarget": "16.4"
-    }
-  }
-      ],
-      "@react-native-community/datetimepicker",
-      [
-        "@stripe/stripe-react-native",
         {
-          "merchantIdentifier": [],
-          "enableGooglePay": false
+          "android": {
+            "compileSdkVersion": 37,
+            "targetSdkVersion": 36,
+            "minSdkVersion": 24
+          },
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
         }
       ],
+      "@react-native-community/datetimepicker",
       "expo-sharing",
       "expo-font"
     ],

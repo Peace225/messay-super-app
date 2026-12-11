@@ -649,7 +649,7 @@ export default function HomeScreen() {
                 style={styles.avatar}
                 accessibilityLabel="Ouvrir mon profil"
                 onPress={() =>
-                  router.push(isAuthenticated ? '/profile' : '/(auth)/login')
+                  router.push(isAuthenticated ? '/(tabs)/profile' : '/(auth)/login')
                 }
               >
                 <View style={styles.avatarInner}>
@@ -698,8 +698,8 @@ export default function HomeScreen() {
                 <Ionicons name="search" size={22} color={C.orange} />
               </View>
               <View style={styles.searchCopy}>
-                <Text style={styles.searchEyebrow}>VOTRE PROCHAIN TRAJET</Text>
-                <Text style={styles.searchTxt}>Où allons-nous ?</Text>
+                <Text style={styles.searchEyebrow} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>VOTRE PROCHAIN TRAJET</Text>
+                <Text style={styles.searchTxt} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>Où allons-nous ?</Text>
               </View>
               <View style={styles.searchPill}>
                 <Text style={styles.searchPillTxt}>Maintenant</Text>
@@ -959,7 +959,7 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0B152B' },
+  container: { flex: 1, backgroundColor: '#FFFFFF' },
   ambientTopGlow: {
     position: 'absolute', top: 105, right: -200, width: 490, height: 330,
     borderRadius: 230, transform: [{ rotate: '-23deg' }],
@@ -1036,32 +1036,32 @@ const styles = StyleSheet.create({
 
   searchWrap: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 },
   searchShadow: {
-    height: 80, borderRadius: 29, backgroundColor: C.white,
+    height: width < 365 ? 86 : 82, borderRadius: 29, backgroundColor: C.white,
     borderWidth: 1.4, borderColor: 'rgba(255,188,135,0.85)',
     shadowColor: '#FF853C', shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.34, shadowRadius: 25, elevation: 8,
   },
   search: {
     flex: 1, flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 13, gap: 11, overflow: 'hidden', borderRadius: 28,
+    paddingHorizontal: 10, gap: 8, overflow: 'hidden', borderRadius: 28,
   },
   searchBeam: {
     position: 'absolute', top: -30, bottom: -30, left: 0, width: 68,
     backgroundColor: 'rgba(255,107,53,0.12)',
   },
-  searchIcon: { width: 48, height: 48, backgroundColor: '#FFF0E9', borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  searchCopy: { flex: 1, minWidth: 0 },
-  searchEyebrow: { fontSize: 9, fontWeight: '800', color: '#9AA2AE', letterSpacing: 0.65 },
-  searchTxt: { color: '#2A3446', fontSize: 16, fontWeight: '800', marginTop: 2 },
-  searchPill: { backgroundColor: '#FFF1E9', borderRadius: 13, paddingVertical: 10, paddingHorizontal: 11, borderWidth: 1, borderColor: '#FFE1D1' },
-  searchPillTxt: { fontWeight: '800', color: C.orangeDeep, fontSize: 11 },
+  searchIcon: { width: width < 390 ? 40 : 44, height: width < 390 ? 40 : 44, backgroundColor: '#FFF0E9', borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  searchCopy: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  searchEyebrow: { fontSize: width < 390 ? 8 : 9, fontWeight: '800', color: '#9AA2AE', letterSpacing: 0.65 },
+  searchTxt: { color: '#2A3446', fontSize: width < 390 ? 14 : 16, fontWeight: '800', marginTop: 2 },
+  searchPill: { flexShrink: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF1E9', borderRadius: 13, paddingVertical: 10, paddingHorizontal: width < 390 ? 7 : 11, borderWidth: 1, borderColor: '#FFE1D1' },
+  searchPillTxt: { fontWeight: '800', color: C.orangeDeep, fontSize: width < 390 ? 10 : 11 },
 
   sectionHeading: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 22, marginTop: 17, marginBottom: 15,
   },
   sectionEyebrow: { color: '#FF9A59', fontWeight: '900', letterSpacing: 1.5, fontSize: 9 },
-  sectionTitle: { fontSize: 24, fontWeight: '900', color: '#FFFFFF', marginTop: 5, letterSpacing: -0.7, textShadowColor: 'rgba(255,132,64,0.22)', textShadowRadius: 15 },
+  sectionTitle: { fontSize: 24, fontWeight: '900', color: '#111827', marginTop: 5, letterSpacing: -0.7, textShadowColor: 'rgba(255,132,64,0.22)', textShadowRadius: 15 },
   orangePeriod: { color: '#FF873F' },
   sectionSparkle: { backgroundColor: '#FFF0E8', width: 38, height: 38, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 
@@ -1116,7 +1116,7 @@ const styles = StyleSheet.create({
   quickCardReveal: { flex: 1, minWidth: 0 },
   quickCardOuter: {
     // Même proportion compacte que la référence : pas de grande carte verticale.
-    height: width < 365 ? 139 : 146,
+    height: width < 365 ? 160 : 166,
     borderRadius: 23,
     backgroundColor: '#FFF8F3',
     padding: 4,
@@ -1141,7 +1141,7 @@ const styles = StyleSheet.create({
     left: -4,
     top: 8,
     bottom: 8,
-    width: '55%',
+    width: '43%',
     justifyContent: 'center',
     overflow: 'hidden',
     borderRadius: 12,
@@ -1150,13 +1150,17 @@ const styles = StyleSheet.create({
   quickTextBlock: {
     position: 'absolute',
     top: 12,
-    right: 5,
-    width: '56%',
+    right: 6,
+    width: '55%',
     alignItems: 'flex-start',
+    paddingHorizontal: 5,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.88)',
   },
   quickTitle: {
-    fontSize: width < 365 ? 12.6 : 14,
-    lineHeight: width < 365 ? 15.2 : 17,
+    fontSize: width < 365 ? 13 : 14,
+    lineHeight: width < 365 ? 17 : 19,
     fontWeight: '900',
     letterSpacing: -0.45,
     color: C.dark,
@@ -1165,9 +1169,9 @@ const styles = StyleSheet.create({
     fontSize: width < 365 ? 12.1 : 13.2,
   },
   quickDescription: {
-    fontSize: width < 365 ? 9.3 : 10.4,
-    lineHeight: width < 365 ? 12 : 13.4,
-    marginTop: 7,
+    fontSize: width < 365 ? 10.5 : 11.5,
+    lineHeight: width < 365 ? 14 : 16,
+    marginTop: 6,
     color: '#303B4C',
     fontWeight: '600',
   },
@@ -1195,9 +1199,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF0E6',
     alignItems: 'center', justifyContent: 'center', marginBottom: 8,
   },
-  benefitLabel: { fontSize: 11, fontWeight: '800', textAlign: 'center', color: '#F8FAFF' },
+  benefitLabel: { fontSize: 11, fontWeight: '800', textAlign: 'center', color: C.dark },
   footerHint: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 8 },
-  footerHintText: { fontSize: 12, fontWeight: '600', color: '#D8E4F5' },
+  footerHintText: { fontSize: 12, fontWeight: '600', color: C.slate },
 
   modalBg: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(6,13,25,0.55)', padding: 24 },
   modalCard: { width: '100%', overflow: 'hidden', borderRadius: 27, backgroundColor: C.white, shadowColor: C.dark, shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.2, shadowRadius: 28, elevation: 12 },

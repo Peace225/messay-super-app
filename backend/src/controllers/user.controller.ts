@@ -137,12 +137,33 @@ export class UserController {
         return;
       }
 
-      const updateData: any = {
-        nom,
-        prenom,
-        email,
-        telephone,
-      };
+      const updateData: any = {};
+
+      if (typeof nom === 'string') {
+        const value = nom.trim();
+        if (value.length < 2 || value.length > 100) {
+          res.status(400).json({ error: 'Nom invalide' });
+          return;
+        }
+        updateData.nom = value;
+      }
+
+      if (typeof prenom === 'string') {
+        if (prenom.trim().length > 100) {
+          res.status(400).json({ error: 'Prénom invalide' });
+          return;
+        }
+        updateData.prenom = prenom.trim();
+      }
+
+      // Email et téléphone non modifiables via cette route.
+      // Prévoir une procédure de vérification dédiée.
+      if (email !== undefined || telephone !== undefined) {
+        res.status(400).json({
+          error: 'Modification du téléphone ou de l’email indisponible',
+        });
+        return;
+      }
 
       // Si changement de mot de passe demandé
       if (newPassword) {

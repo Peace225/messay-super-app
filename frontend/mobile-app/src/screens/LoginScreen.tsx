@@ -168,7 +168,7 @@ export default function LoginScreen() {
         case 'PARTENAIRE':
         case 'VENDEUR':
         default:
-          router.replace('/home');
+          router.replace('/(tabs)/home');
           break;
       }
     },

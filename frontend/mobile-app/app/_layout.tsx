@@ -25,15 +25,15 @@ export default function RootLayout() {
     const inDashboard = rootSegment === 'conducteur-dashboard' ||
                        rootSegment === 'chauffeur-dashboard';
 
-    // 🛡 CAS 1 : UTILISATEUR NON CONNECTÉ
-    if (!isAuthenticated) {
-      // ✅ AUTORISE l'accès à l'accueil et aux services
-      // ❌ BLOQUE seulement les dashboards
-      if (inDashboard) {
-        console.log("🔒 Dashboard protégé -> Redirection Login");
-        router.replace('/login');
+    // CAS 1 : protection de toutes les routes privées.
+    if (!isAuthenticated || !user) {
+      const isEntry = !rootSegment || rootSegment === 'index';
+
+      // L'inscription, la connexion et la route initiale
+      // restent accessibles sans session.
+      if (!inAuthGroup && !isEntry) {
+        router.replace('/(auth)/login');
       }
-      // Plus de redirection forcée! Laisse l'utilisateur naviguer
       return;
     }
 
@@ -44,7 +44,13 @@ export default function RootLayout() {
       // Si connecté et sur login/register → redirige vers home
       if (inAuthGroup) {
         console.log(`✅ Déjà connecté [${role}] -> Home`);
-        router.replace('/(tabs)/home');
+        if (role === 'CONDUCTEUR') {
+          router.replace('/conducteur-dashboard');
+        } else if (role === 'CHAUFFEUR') {
+          router.replace('/chauffeur-dashboard');
+        } else {
+          router.replace('/(tabs)/home');
+        }
         return;
       }
 

@@ -813,8 +813,9 @@ export default function ProfileScreen() {
             {/* NOM UTILISATEUR */}
 
             <Text style={styles.userNamePro}>
-              {user.prenom || 'Utilisateur'}{' '}
-              {user.nom}
+              {[user.prenom, user.nom]
+                .filter(Boolean)
+                .join(' ') || 'Utilisateur MESSAY'}
             </Text>
 
             {/* RÔLE */}
@@ -965,9 +966,36 @@ export default function ProfileScreen() {
             <MenuOptionPro
               icon="user-edit"
               title="Modifier le profil"
-              sub="Nom, prénom, téléphone"
+              sub="Nom, prénom et informations personnelles"
               onPress={() =>
-                router.push('/edit-profile')
+                router.push('/(tabs)/edit-profile')
+              }
+            />
+
+            <MenuOptionPro
+              icon="ticket-alt"
+              title="Mes billets"
+              sub="Consulter mes billets interurbains"
+              onPress={() =>
+                router.push('/mes-tickets')
+              }
+            />
+
+            <MenuOptionPro
+              icon="history"
+              title="Historique des billets"
+              sub="Retrouver mes billets précédents"
+              onPress={() =>
+                router.push('/tickets-historique')
+              }
+            />
+
+            <MenuOptionPro
+              icon="route"
+              title="Mes trajets"
+              sub="Consulter l'historique de mes courses"
+              onPress={() =>
+                router.push('/courses-historique')
               }
             />
 
@@ -1224,7 +1252,7 @@ function MenuOptionPro({
 const styles = StyleSheet.create({
   mainWrapper: {
     flex: 1,
-    backgroundColor: '#F0F2F5',
+    backgroundColor: '#FFFFFF',
   },
   container: {
     flex: 1,
@@ -1233,7 +1261,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F0F2F5',
+    backgroundColor: '#FFFFFF',
   },
   headerPremium: {
     paddingBottom: 60,
@@ -1413,8 +1441,8 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   glassSection: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 32,
+    backgroundColor: '#FFF9F5',
+    borderRadius: 24,
     padding: 10,
     marginBottom: 20,
     shadowColor: '#000000',
@@ -1425,7 +1453,7 @@ const styles = StyleSheet.create({
   sectionTitlePro: {
     fontSize: 14,
     fontWeight: '900',
-    color: '#94A3B8',
+    color: '#E95320',
     textTransform: 'uppercase',
     letterSpacing: 2,
     paddingLeft: 20,
@@ -1442,7 +1470,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 15,
-    backgroundColor: '#FFF5F2',
+    backgroundColor: '#FFE9DE',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 15,
@@ -1454,7 +1482,7 @@ const styles = StyleSheet.create({
   },
   menuSubTitlePro: {
     fontSize: 12,
-    color: '#94A3B8',
+    color: '#64748B',
     marginTop: 2,
   },
   logoutBtnPro: {
@@ -1471,7 +1499,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   logoutBtnTextPro: {
-    color: '#475569',
+    color: '#DC2626',
     fontSize: 15,
     fontWeight: '800',
     marginLeft: 10,

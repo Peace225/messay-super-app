@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuthStore } from '../../src/store/authStore';
+import api from '../../src/services/api';
 import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,28 +29,46 @@ export default function EditProfileScreen() {
   const [loading, setLoading] = useState(false);
 
   const handleUpdate = async () => {
-    if (!nom.trim() || !prenom.trim() || !telephone.trim()) {
-      Alert.alert('Champs requis', 'Veuillez remplir toutes les informations.');
+    if (!nom.trim() || !telephone.trim()) {
+      Alert.alert('Champs requis', 'Le nom et le téléphone sont obligatoires.');
       return;
     }
 
     setLoading(true);
-    
+
     try {
+      if (!user?.id) {
+        throw new Error('Session utilisateur absente.');
+      }
+
+      const { data } = await api.put<{
+        user: {
+          nom: string;
+          prenom?: string | null;
+        };
+      }>(
+        `/users/${user.id}`,
+        {
+          nom: nom.trim(),
+          prenom: prenom.trim(),
+        }
+      );
+
+      if (!data?.user) {
+        throw new Error('Réponse serveur invalide.');
+      }
+
       await updateUser({
-        nom: nom.trim(),
-        prenom: prenom.trim(),
-        telephone: telephone.trim(),
+        nom: data.user.nom,
+        prenom: data.user.prenom,
       });
 
-      setTimeout(() => {
-        setLoading(false);
-        Alert.alert(
-          'Profil mis à jour', 
-          'Vos informations ont été enregistrées !',
-          [{ text: 'Parfait', onPress: () => router.back() }]
-        );
-      }, 800);
+      setLoading(false);
+      Alert.alert(
+        'Profil mis à jour',
+        'Vos informations ont été enregistrées !',
+        [{ text: 'Parfait', onPress: () => router.back() }]
+      );
 
     } catch (error) {
       setLoading(false);
@@ -60,7 +79,7 @@ export default function EditProfileScreen() {
   return (
     <SafeAreaView style={styles.mainWrapper} edges={['top']}>
       <StatusBar barStyle="dark-content" />
-      
+
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={24} color="#1e293b" />
@@ -69,24 +88,24 @@ export default function EditProfileScreen() {
         <View style={styles.headerSpacer} />
       </View>
 
-      <KeyboardAvoidingView 
+      <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex1}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
       >
-        <ScrollView 
-          contentContainerStyle={styles.scrollContent} 
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.formSection}>
             <Text style={styles.sectionLabel}>Identité & Contact</Text>
-            
+
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Nom de famille</Text>
               <View style={styles.inputWrapper}>
                 <FontAwesome5 name="user" size={14} color="#FF6B35" style={styles.inputIcon} />
-                <TextInput 
+                <TextInput
                   style={styles.input}
                   value={nom}
                   onChangeText={setNom}
@@ -101,7 +120,7 @@ export default function EditProfileScreen() {
               <Text style={styles.inputLabel}>Prénom(s)</Text>
               <View style={styles.inputWrapper}>
                 <FontAwesome5 name="id-card" size={14} color="#FF6B35" style={styles.inputIcon} />
-                <TextInput 
+                <TextInput
                   style={styles.input}
                   value={prenom}
                   onChangeText={setPrenom}
@@ -116,13 +135,14 @@ export default function EditProfileScreen() {
               <Text style={styles.inputLabel}>Mobile</Text>
               <View style={styles.inputWrapper}>
                 <FontAwesome5 name="phone-alt" size={14} color="#FF6B35" style={styles.inputIcon} />
-                <TextInput 
+                <TextInput
                   style={styles.input}
                   value={telephone}
-                  onChangeText={setTelephone}
                   keyboardType="phone-pad"
                   placeholder="+225 00 00 00"
                   placeholderTextColor="#94a3b8"
+
+                  editable={false}
                 />
               </View>
             </View>
@@ -141,16 +161,16 @@ export default function EditProfileScreen() {
             </View>
           </View>
 
-          <TouchableOpacity 
-            style={styles.saveBtn} 
+          <TouchableOpacity
+            style={styles.saveBtn}
             onPress={handleUpdate}
             disabled={loading}
             activeOpacity={0.9}
           >
-            <LinearGradient 
-              colors={['#FF6B35', '#FF8E64']} 
-              start={{x:0, y:0}} 
-              end={{x:1, y:0}} 
+            <LinearGradient
+              colors={['#FF6B35', '#FF8E64']}
+              start={{x:0, y:0}}
+              end={{x:1, y:0}}
               style={styles.btnGradient}
             >
               {loading ? (
@@ -175,9 +195,9 @@ export default function EditProfileScreen() {
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  mainWrapper: { 
-    flex: 1, 
-    backgroundColor: '#FFFFFF' 
+  mainWrapper: {
+    flex: 1,
+    backgroundColor: '#FFFFFF'
   },
   header: {
     flexDirection: 'row',
@@ -197,40 +217,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  headerTitle: { 
-    fontSize: 18, 
-    fontWeight: '800', 
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
     color: '#1e293b',
     letterSpacing: -0.3,
   },
   headerSpacer: { width: 44 },
-  scrollContent: { 
+  scrollContent: {
     padding: 24,
     paddingBottom: 40,
   },
-  formSection: { 
-    marginBottom: 24 
+  formSection: {
+    marginBottom: 24
   },
-  sectionLabel: { 
-    fontSize: 11, 
-    fontWeight: '800', 
-    color: '#94a3b8', 
-    textTransform: 'uppercase', 
-    letterSpacing: 1.5, 
-    marginBottom: 20 
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#94a3b8',
+    textTransform: 'uppercase',
+    letterSpacing: 1.5,
+    marginBottom: 20
   },
-  inputGroup: { 
-    marginBottom: 20 
+  inputGroup: {
+    marginBottom: 20
   },
   disabledGroup: {
     opacity: 0.7,
   },
-  inputLabel: { 
-    fontSize: 13, 
-    fontWeight: '700', 
-    color: '#475569', 
-    marginBottom: 8, 
-    marginLeft: 4 
+  inputLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 8,
+    marginLeft: 4
   },
   inputWrapper: {
     flexDirection: 'row',
@@ -246,29 +266,29 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     borderColor: 'transparent',
   },
-  inputIcon: { 
+  inputIcon: {
     marginRight: 12,
     width: 20,
   },
-  input: { 
-    flex: 1, 
-    fontSize: 15, 
-    fontWeight: '600', 
+  input: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
     color: '#1e293b',
     paddingVertical: 0,
   },
-  readOnlyText: { 
+  readOnlyText: {
     flex: 1,
-    fontSize: 15, 
-    fontWeight: '500', 
-    color: '#64748b' 
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#64748b'
   },
   lockIcon: {
     marginLeft: 8,
   },
-  saveBtn: { 
-    borderRadius: 16, 
-    overflow: 'hidden', 
+  saveBtn: {
+    borderRadius: 16,
+    overflow: 'hidden',
     marginTop: 8,
     elevation: 4,
     shadowColor: '#FF6B35',
@@ -276,7 +296,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 12,
   },
-  btnGradient: { 
+  btnGradient: {
     paddingVertical: 18,
     paddingHorizontal: 24,
     alignItems: 'center',
@@ -288,20 +308,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnText: { 
-    color: 'white', 
-    fontSize: 16, 
+  btnText: {
+    color: 'white',
+    fontSize: 16,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   btnIcon: {
     marginLeft: 8,
   },
-  disclaimer: { 
-    textAlign: 'center', 
-    marginTop: 24, 
-    color: '#CBD5E1', 
-    fontSize: 11, 
+  disclaimer: {
+    textAlign: 'center',
+    marginTop: 24,
+    color: '#CBD5E1',
+    fontSize: 11,
     fontWeight: '500',
     lineHeight: 16,
   },

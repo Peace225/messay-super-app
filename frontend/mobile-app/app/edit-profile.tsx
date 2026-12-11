@@ -1,3 +1,5 @@
-import EditProfileScreen from '../src/screens/EditProfileScreen';
+import { Redirect } from 'expo-router';
 
-export default EditProfileScreen;
+export default function EditProfileRedirect() {
+  return <Redirect href="/(tabs)/edit-profile" />;
+}

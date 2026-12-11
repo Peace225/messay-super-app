@@ -67,17 +67,26 @@ function databaseTargetsProject(dsn: string, ref: string): boolean {
 }
 
 /** Aucun accès à la base si l'environnement ou ses références sont douteux. */
-function getProductionClient(): SupabaseClient | null {
+function getProductionClient(forCertifiedRead = false): SupabaseClient | null {
   if (
     process.env.NODE_ENV !== 'production' ||
-    process.env.MESSAY_PROD_RESERVATIONS_ENABLED !== 'true'
+    (!forCertifiedRead &&
+      process.env.MESSAY_PROD_RESERVATIONS_ENABLED !== 'true')
   ) return null;
 
   const prodRef = (process.env.MESSAY_PRODUCTION_SUPABASE_PROJECT_REF ?? '')
     .trim().toLowerCase();
   const stagingRef = (process.env.MESSAY_STAGING_SUPABASE_PROJECT_REF ?? '')
     .trim().toLowerCase();
-  if (!REF.test(prodRef) || !REF.test(stagingRef) || prodRef === stagingRef) {
+  // La préproduction MESSAY fonctionne dans Docker local.
+  // Une référence Supabase Cloud staging est donc facultative.
+  // Si elle est configurée, elle doit rester valide et différente
+  // du projet de production.
+  if (
+    !REF.test(prodRef) ||
+    (stagingRef !== '' &&
+      (!REF.test(stagingRef) || prodRef === stagingRef))
+  ) {
     return null;
   }
 
@@ -159,12 +168,6 @@ interurbainReservationProductionRouter.get(
   async (req: Request, res: Response): Promise<void> => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.vary('Authorization');
-    const db = getProductionClient();
-    if (!db) {
-      res.status(503).json({ code: 'DEPARTS_PRODUCTION_DESACTIVES', departs: [] });
-      return;
-    }
-
     const companyId = req.query.company_id;
     const day = req.query.date;
     const gareId = req.query.gare_id;
@@ -182,7 +185,28 @@ interurbainReservationProductionRouter.get(
       return;
     }
 
+    const db = getProductionClient(true);
+    if (!db) {
+      res.status(503).json({ code: 'DEPARTS_PRODUCTION_DESACTIVES', departs: [] });
+      return;
+    }
+
     try {
+      // Le catalogue passager ne présente que les compagnies approuvées.
+      const { data: compagnie, error: compagnieError } = await db
+        .from('companies')
+        .select('id')
+        .eq('id', companyId)
+        .eq('is_active', true)
+        .eq('is_verified', true)
+        .maybeSingle();
+
+      if (compagnieError) throw compagnieError;
+      if (!compagnie) {
+        res.status(200).json({ departs: [] });
+        return;
+      }
+
       let query = db.from('messay_bus_affectations')
         .select('id,company_id,gare_id,destination_id,horaire_id,date_depart,capacite_snapshot,statut')
         .eq('company_id', companyId).eq('date_depart', dayString)
@@ -226,6 +250,9 @@ interurbainReservationProductionRouter.get(
         const horaire = horaireMap.get(row.horaire_id);
         if (!validCerts.has(`${row.id}:${row.company_id}:${row.gare_id}`) ||
             !gare || !destination || !horaire ||
+            row.company_id !== companyId ||
+            gare.company_id !== companyId ||
+            destination.company_id !== companyId ||
             destination.gare_depart_id !== row.gare_id ||
             horaire.destination_id !== row.destination_id ||
             typeof horaire.heure_depart !== 'string' ||

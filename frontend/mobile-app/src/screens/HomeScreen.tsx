@@ -572,25 +572,63 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
 
-      {/* Fond nocturne à halos diffus, purement décoratif et sans interception tactile. */}
+      {/* Fond blanc premium MESSAY avec halos Motion Design. */}
       <LinearGradient
         pointerEvents="none"
-        colors={['#401A23', '#17233F', '#0B152B', '#111F3E']}
-        locations={[0, 0.28, 0.66, 1]}
+        colors={['#FFFFFF', '#FFF9F5', '#FFFFFF', '#FFF4EB']}
+        locations={[0, 0.32, 0.7, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 0.9, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      <LinearGradient
+
+      {/* Halo supérieur animé en douceur. */}
+      <Animated.View
         pointerEvents="none"
-        colors={['rgba(255,107,38,0.35)', 'rgba(255,107,38,0.06)', 'transparent']}
-        style={styles.ambientTopGlow}
-      />
-      <LinearGradient
+        style={[
+          styles.ambientTopGlow,
+          {
+            transform: [
+              { translateX: ambientX },
+              { translateY: ambientY },
+              { rotate: '-23deg' },
+            ],
+          },
+        ]}
+      >
+        <LinearGradient
+          colors={[
+            'rgba(255,143,79,0.24)',
+            'rgba(255,190,145,0.08)',
+            'transparent',
+          ]}
+          style={{ flex: 1, borderRadius: 230 }}
+        />
+      </Animated.View>
+
+      {/* Halo inférieur animé : lumière orangée subtile. */}
+      <Animated.View
         pointerEvents="none"
-        colors={['rgba(255,125,62,0.32)', 'rgba(255,125,62,0.03)', 'transparent']}
-        style={styles.ambientLowerGlow}
-      />
+        style={[
+          styles.ambientLowerGlow,
+          {
+            transform: [
+              { translateX: Animated.multiply(ambientX, -0.65) },
+              { translateY: Animated.multiply(ambientY, 0.7) },
+              { rotate: '19deg' },
+            ],
+          },
+        ]}
+      >
+        <LinearGradient
+          colors={[
+            'rgba(255,171,110,0.20)',
+            'rgba(255,206,169,0.06)',
+            'transparent',
+          ]}
+          style={{ flex: 1, borderRadius: 230 }}
+        />
+      </Animated.View>
 
       {/* Notification conseil : n'empêche jamais les interactions. */}
       <Animated.View
@@ -1060,7 +1098,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 22, marginTop: 17, marginBottom: 15,
   },
-  sectionEyebrow: { color: '#FF9A59', fontWeight: '900', letterSpacing: 1.5, fontSize: 9 },
+  sectionEyebrow: { color: '#E95320', fontWeight: '900', letterSpacing: 1.5, fontSize: 9 },
   sectionTitle: { fontSize: 24, fontWeight: '900', color: '#111827', marginTop: 5, letterSpacing: -0.7, textShadowColor: 'rgba(255,132,64,0.22)', textShadowRadius: 15 },
   orangePeriod: { color: '#FF873F' },
   sectionSparkle: { backgroundColor: '#FFF0E8', width: 38, height: 38, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

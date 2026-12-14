@@ -1,0 +1,159 @@
+/**
+ * Billetterie de démonstration LOCAL uniquement, non déployable telle quelle.
+ * Endpoint distinct de la billetterie financière; pas de GeniusPay,
+ * pas d'insertion dans public.tickets et QR incompatibles avec la production.
+ */
+import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { Prisma } from '@prisma/client';
+import prisma from '../config/database';
+import { authenticate } from '../middleware/auth';
+
+export const messayDemoLocalRouter = Router();
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const LOCAL_DB = 'postgresql://postgres:postgres@127.0.0.1:54322/messay_preprod_clone?schema=public';
+const allowed = () =>
+  process.env.NODE_ENV === 'development' &&
+  process.env.MESSAY_DEMO_ENABLED === 'true' &&
+  process.env.DATABASE_URL === LOCAL_DB &&
+  process.env.DIRECT_URL === LOCAL_DB;
+
+const localOnly: RequestHandler = (_req, res, next) => {
+  if (!allowed()) { res.status(404).json({ code: 'NOT_FOUND' }); return; }
+  next();
+};
+const actorId = (req: Request): string | null =>
+  typeof req.user?.id === 'string' && UUID.test(req.user.id) ? req.user.id : null;
+const bodyObject = (value: unknown): value is Record<string,unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Réutilise l'unique RPC de places du Dashboard / mobile.
+messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate,
+  async (req: Request, res: Response): Promise<void> => {
+    res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
+    const actor = actorId(req);
+    if (!actor) { res.status(401).json({ code: 'DEMO_AUTH_REQUISE' }); return; }
+    const input: unknown = req.body;
+    if (!bodyObject(input) || typeof input.affectation_id !== 'string' ||
+        !UUID.test(input.affectation_id) || typeof input.request_id !== 'string' ||
+        !UUID.test(input.request_id) ||
+        Object.keys(input).some(k => !['affectation_id','request_id'].includes(k))) {
+      res.status(400).json({ code: 'DEMO_UUID_INVALIDES' }); return;
+    }
+    const affectationId = input.affectation_id;
+    const requestId = input.request_id;
+    try {
+      // Interdire de bloquer une place sur un depart non etiquete DEMO.
+      // La fonction de finalisation controle deja le meme marqueur ; cette
+      // verification protege egalement le point d'entree reservation.
+      const checks = await prisma.$queryRaw<Array<{is_demo:boolean}>>(Prisma.sql`
+        SELECT EXISTS (
+          SELECT 1
+          FROM public.messay_bus_affectations AS a
+          JOIN public.messay_interurbain_departs_places_verifies AS cert
+            ON cert.affectation_id=a.id
+           AND cert.company_id=a.company_id
+           AND cert.gare_id=a.gare_id
+          JOIN public.companies AS c ON c.id=a.company_id
+          JOIN public.gares AS g ON g.id=a.gare_id AND g.company_id=a.company_id
+          JOIN public.destinations AS d
+            ON d.id=a.destination_id
+           AND d.company_id=a.company_id
+           AND d.gare_depart_id=a.gare_id
+          JOIN public.horaires AS h
+            ON h.id=a.horaire_id AND h.destination_id=a.destination_id
+          WHERE a.id=CAST(${affectationId} AS uuid)
+            AND cert.reference_audit =
+              'MESSAY-DEMO-LOCAL-NON-PHYSIQUE-' || a.id::text
+            AND c.is_active=true AND c.is_verified=true
+            AND d.publie=true
+            AND a.statut='PROGRAMME'
+            AND a.capacite_snapshot BETWEEN 1 AND 120
+            AND (a.date_depart + h.heure_depart) >
+                (clock_timestamp() AT TIME ZONE 'Africa/Abidjan')
+        ) AS is_demo
+      `);
+      if (checks.length !== 1 || checks[0]?.is_demo !== true) {
+        res.status(409).json({code:'DEMO_DEPART_NON_AUTORISE'}); return;
+      }
+      const rows = await prisma.$queryRaw<Array<{reservation_id:string;expire_le:Date;statut:string}>>(Prisma.sql`
+        SELECT * FROM public.messay_mobile_bloquer_place(
+          CAST(${affectationId} AS uuid),CAST(${actor} AS uuid),CAST(${requestId} AS uuid))
+      `);
+      const r = rows[0];
+      if (rows.length !== 1 || !r || !UUID.test(r.reservation_id) || r.statut !== 'EN_ATTENTE') {
+        res.status(503).json({ code: 'DEMO_HOLD_INCOHERENT' }); return;
+      }
+      res.status(201).json({ reservation_id:r.reservation_id,expire_le:r.expire_le,
+        statut:'EN_ATTENTE',billet_emis:false,paiement_actif:false,
+        environnement:'DEMO_LOCAL',valable_pour_voyager:false });
+    } catch {
+      res.status(409).json({ code:'DEMO_RESERVATION_INDISPONIBLE' });
+    }
+  });
+
+// Paiement fictif : AUCUN appel à un prestataire. Réservation et billet TEST
+// atomiques en PostgreSQL; aucune mutation des intentions LIVE et public.tickets.
+messayDemoLocalRouter.post('/mobile/demo/billets', localOnly, authenticate,
+  async (req: Request, res: Response): Promise<void> => {
+    res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
+    const actor = actorId(req);
+    if (!actor) { res.status(401).json({code:'DEMO_AUTH_REQUISE'}); return; }
+    const input: unknown = req.body;
+    if (!bodyObject(input) || Object.keys(input).some(k =>
+        !['reservation_id','passenger_name','passenger_phone'].includes(k))) {
+      res.status(400).json({code:'DEMO_REQUETE_INVALIDE'}); return;
+    }
+    const rid = input.reservation_id, nom = input.passenger_name,
+      phone = input.passenger_phone;
+    if (typeof rid !== 'string' || !UUID.test(rid) ||
+        typeof nom !== 'string' || nom.trim().length < 2 || nom.trim().length > 160 ||
+        typeof phone !== 'string' || !/^\+?[0-9]{8,15}$/.test(phone.trim())) {
+      res.status(400).json({code:'DEMO_PASSAGER_INVALIDE'}); return;
+    }
+    try {
+      const rows = await prisma.$queryRaw<Array<{
+        billet_id:string;qr_payload:string;montant_indicatif_xof:number;statut:string
+      }>>(Prisma.sql`
+        SELECT * FROM messay_demo.finaliser_billet_test(
+          CAST(${rid} AS uuid),CAST(${actor} AS uuid),${nom.trim()},${phone.trim()})
+      `);
+      const r = rows[0];
+      if (rows.length !== 1 || !r || !UUID.test(r.billet_id) ||
+          !/^MESSAY:BUS:DEMO:V1:[0-9a-f-]{36}$/i.test(r.qr_payload) ||
+          r.statut !== 'TEST') {
+        res.status(503).json({code:'DEMO_BILLET_INCOHERENT'}); return;
+      }
+      res.status(201).json({id:r.billet_id,qr_payload:r.qr_payload,
+        montant_indicatif_xof:r.montant_indicatif_xof,
+        montant_paye_xof:0,paiement_simule:true,statut:'TEST',
+        valable_pour_voyager:false,mention:'DEMONSTRATION - NON VALABLE POUR VOYAGER',
+        siege:'EN_ATTENTE_ATTRIBUTION'});
+    } catch {
+      res.status(409).json({code:'DEMO_BILLET_NON_EMIS'});
+    }
+  });
+
+messayDemoLocalRouter.get('/mobile/demo/billets', localOnly, authenticate,
+  async (req: Request, res: Response): Promise<void> => {
+    res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
+    const actor=actorId(req);
+    if (!actor) { res.status(401).json({code:'DEMO_AUTH_REQUISE'}); return; }
+    try {
+      const rows=await prisma.$queryRaw<Array<{
+        id:string;company_id:string;affectation_id:string;statut:string;
+        qr_payload:string;passager_nom:string;montant_indicatif_xof:number;
+        cree_le:Date; siege_attribue:number|null;
+      }>>(Prisma.sql`
+        SELECT id::text,company_id::text,affectation_id::text,statut,
+               'MESSAY:BUS:DEMO:V1:' || qr_code::text AS qr_payload,
+               passager_nom,montant_indicatif_xof,cree_le,siege_attribue
+        FROM messay_demo.billets_test
+        WHERE actor_user_id=CAST(${actor} AS uuid)
+        ORDER BY cree_le DESC LIMIT 100
+      `);
+      res.status(200).json({billets:rows.map(r=>({
+        ...r, paiement_simule:true,valable_pour_voyager:false,
+        mention:'DEMONSTRATION - NON VALABLE POUR VOYAGER',
+      }))});
+    } catch { res.status(503).json({code:'DEMO_BILLETS_INDISPONIBLES'}); }
+  });

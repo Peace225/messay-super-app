@@ -27,6 +27,7 @@ import { interurbainReservationProductionRouter } from './routes/interurbainRese
 import { interurbainPaiementProductionRouter } from './routes/interurbainPaiementProduction.routes';
 import { interurbainGeniusPayWebhookRouter } from './routes/interurbainGeniusPayWebhook.routes';
 import { interurbainLocalStagingRouter } from './routes/interurbainLocalStaging.routes';
+import { messayDemoLocalRouter } from './routes/messayDemoLocal.routes';
 import logistiqueRoutes from './routes/logistique.routes';
 import profileRoutes from './routes/profile.routes';
 import adminTransportRoutes from './routes/adminTransport.routes';
@@ -370,6 +371,7 @@ app.use('/api/company-dashboard', messayCompanyDashboardErrorHandler);
 // Ne crée ni paiement ni billet et ne choisit pas de siège.
 // Monter AVANT le catalogue et les gestionnaires de 404.
 if (process.env.NODE_ENV === 'development') {
+  app.use('/api/interurbain', messayDemoLocalRouter);
   app.use('/api/interurbain', interurbainLocalStagingRouter);
   app.use('/api/interurbain', interurbainReservationRouter);
 } else if (process.env.NODE_ENV === 'production') {

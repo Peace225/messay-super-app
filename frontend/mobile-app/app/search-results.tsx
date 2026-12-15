@@ -1501,8 +1501,9 @@ export default function SearchResultsScreen() {
 
   }, [load]);
 
-  // Recherche explicite, déclenchée par le voyageur pour éviter 7 requêtes
-  // supplémentaires à chaque affichage. Aucune affectation n'est créée ici.
+  // Recherche explicite : tous les jours encore futurs du mois sélectionné.
+  // Les voyages antérieurs restent de l'historique, jamais des places vendables.
+  // Les requêtes sont bornées par lots de quatre jours pour ne pas saturer l'API.
   const searchNextDates = async () => {
     if (!companyId || !travelDate.iso || company?.is_active !== true ||
         company?.is_verified !== true || eligibleDepartKeys.length === 0) {
@@ -1517,58 +1518,72 @@ export default function SearchResultsScreen() {
     setNextDatesError(null);
     setNextDates([]);
 
-    // Commencer après la date demandée (ou aujourd'hui, si elle est passée).
-    const start = travelDate.iso > abidjanNow().date ? travelDate.iso : abidjanNow().date;
-    const dates = Array.from({ length: 7 }, (_, index) => addIsoDays(start, index + 1));
-    const allowed = new Set(eligibleDepartKeys);
+    const month = travelDate.iso.slice(0, 7);
+    const firstDay = `${month}-01`;
+    const today = abidjanNow().date;
+    const start = firstDay > today ? firstDay : today;
+    const lastDayNumber = new Date(Date.UTC(
+      Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0,
+    )).getUTCDate();
+    const lastDay = `${month}-${String(lastDayNumber).padStart(2, '0')}`;
+    const dates: string[] = [];
+    for (let current = start; current <= lastDay; current = addIsoDays(current, 1)) {
+      dates.push(current);
+    }
+    if (dates.length === 0) {
+      setNextDatesChecked(true);
+      setNextDatesLoading(false);
+      setNextDatesError('Ce mois est terminé : aucun départ passé ne peut être réservé.');
+      return;
+    }
+    const allowedKeys = new Set(eligibleDepartKeys);
 
     try {
-      const results = await Promise.allSettled(dates.map(async date => {
-        const [oldResult, verifiedResult] = await Promise.all([
-          api.get<DepartsProgrammesResponse>('/tickets/departs-programmes', {
-            params: { companyId, date },
-          }),
-          api.get<CertifiedResponse>('/interurbain/mobile/departs-disponibles', {
-            params: { company_id: companyId, date },
-          }),
-        ]);
-        const allowed = verifiedIds(verifiedResult.data, companyId, date);
-        return { data: {
-          departs: (oldResult.data?.departs ?? []).filter(d => allowed.has(d.id)),
-        } };
-      }));
-      if (request !== nextDatesRequest.current) return;
-
-      let verifiedCount = 0;
       const confirmedDates: string[] = [];
-      results.forEach((result, index) => {
-        if (result.status !== 'fulfilled') return;
-        const rows = result.value.data?.departs;
-        if (!Array.isArray(rows)) return;
-        verifiedCount += 1;
-        const date = dates[index];
-        if (rows.some(depart =>
-          depart.company_id === companyId &&
-          depart.date_depart === date &&
-          ['PROGRAMME', 'PROGRAMMEE'].includes(String(depart.statut).toUpperCase()) &&
-          Number.isInteger(depart.capacite_snapshot) &&
-          depart.capacite_snapshot >= 1 && depart.capacite_snapshot <= 120 &&
-          hoursOnly(depart.heure_depart) !== null &&
-          estDepartFutur(date, hoursOnly(depart.heure_depart)!) &&
-          allowed.has(`${depart.gare_id}|${depart.destination_id}|${depart.horaire_id}`)
-        )) confirmedDates.push(date);
-      });
+      let verifiedCount = 0;
+      for (let offset = 0; offset < dates.length; offset += 4) {
+        const part = dates.slice(offset, offset + 4);
+        const results = await Promise.allSettled(part.map(async date => {
+          const [oldResult, certifiedResult] = await Promise.all([
+            api.get<DepartsProgrammesResponse>('/tickets/departs-programmes', {
+              params: { companyId, date },
+            }),
+            api.get<CertifiedResponse>('/interurbain/mobile/departs-disponibles', {
+              params: { company_id: companyId, date },
+            }),
+          ]);
+          const verified = verifiedIds(certifiedResult.data, companyId, date);
+          return (oldResult.data?.departs ?? []).filter(depart => verified.has(depart.id));
+        }));
+        if (request !== nextDatesRequest.current) return;
+        results.forEach((result, index) => {
+          if (result.status !== 'fulfilled' || !Array.isArray(result.value)) return;
+          verifiedCount += 1;
+          const date = part[index];
+          if (result.value.some(depart =>
+            depart.company_id === companyId &&
+            depart.date_depart === date &&
+            ['PROGRAMME', 'PROGRAMMEE'].includes(String(depart.statut).toUpperCase()) &&
+            Number.isInteger(depart.capacite_snapshot) &&
+            depart.capacite_snapshot >= 1 && depart.capacite_snapshot <= 120 &&
+            hoursOnly(depart.heure_depart) !== null &&
+            estDepartFutur(date, hoursOnly(depart.heure_depart)!) &&
+            allowedKeys.has(`${depart.gare_id}|${depart.destination_id}|${depart.horaire_id}`)
+          )) confirmedDates.push(date);
+        });
+      }
+      if (request !== nextDatesRequest.current) return;
       setNextDates(confirmedDates);
       setNextDatesChecked(true);
       if (verifiedCount === 0) {
-        setNextDatesError('Impossible de consulter les prochains départs. Réessayez.');
+        setNextDatesError('Impossible de vérifier les départs du mois. Réessayez.');
       } else if (verifiedCount < dates.length) {
-        setNextDatesError('Recherche partielle : certaines dates n’ont pas pu être vérifiées.');
+        setNextDatesError('Résultats partiels : certaines dates du mois sont indisponibles.');
       }
     } catch (err: unknown) {
       if (request !== nextDatesRequest.current) return;
-      if (__DEV__) console.warn('[MESSAY/prochains-departs]', err);
-      setNextDatesError('Recherche momentanément indisponible.');
+      if (__DEV__) console.warn('[MESSAY/departs-mois]', err);
+      setNextDatesError('Recherche des départs du mois momentanément indisponible.');
     } finally {
       if (request === nextDatesRequest.current) setNextDatesLoading(false);
     }
@@ -1703,6 +1718,54 @@ export default function SearchResultsScreen() {
   router.push({ pathname: '/search-results', params: nextParams });
 
   };
+
+  // Le sélecteur mensuel est accessible aussi lorsqu'un départ est trouvé
+  // pour le jour choisi : il ne masque jamais les autres jours du mois.
+  const monthlyDeparturesChooser = !loading && !error && travelDate.valid &&
+    company?.is_active === true && company?.is_verified === true ? (
+    <View style={{ marginTop: 16 }}>
+      <Text style={s.nextDatesTitle}>Départs confirmés du mois</Text>
+      <Text style={s.nextDatesInfo}>
+        Seuls les départs futurs, affectés et certifiés sont réservables.
+        Les journées passées ne figurent pas dans cette sélection.
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Rechercher les départs confirmés du mois sélectionné"
+        disabled={nextDatesLoading}
+        onPress={() => void searchNextDates()}
+        style={[s.emptyAction, { backgroundColor: accent }, nextDatesLoading && { opacity: 0.7 }]}
+      >
+        {nextDatesLoading
+          ? <ActivityIndicator color="#FFFFFF" size="small" />
+          : <Ionicons name="calendar-outline" color="#FFFFFF" size={18} />}
+        <Text style={s.emptyActionText}>
+          {nextDatesLoading ? 'Recherche du mois en cours…' : 'Voir les départs confirmés de ce mois'}
+        </Text>
+      </Pressable>
+      {nextDatesChecked && nextDates.length === 0 && !nextDatesError && (
+        <Text style={s.nextDatesInfo}>
+          Aucun autre départ confirmé pour cette liaison pendant ce mois.
+        </Text>
+      )}
+      {!!nextDatesError && <Text style={s.nextDatesInfo}>{nextDatesError}</Text>}
+      {nextDates.length > 0 && (
+        <View style={s.nextDateList}>
+          {nextDates.map(date => (
+            <Pressable
+              key={date}
+              accessibilityRole="button"
+              onPress={() => openNextDate(date)}
+              style={s.nextDateOption}
+            >
+              <Text style={s.nextDateText}>{dateDetails(date).text}</Text>
+              <Ionicons name="arrow-forward" color={accent} size={18} />
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  ) : null;
 
   return (
 
@@ -1876,6 +1939,8 @@ export default function SearchResultsScreen() {
 
                     onBook={() => onBook(trip)} />)}
 
+                  {monthlyDeparturesChooser}
+
                 </>
 
               ) : (
@@ -1926,44 +1991,7 @@ export default function SearchResultsScreen() {
                           : 'Un horaire habituel ne garantit ni bus ni place disponible.'}
                       </Text>
                     </View>
-                    {/* Un horaire publié ne donne pas accès à un siège : chercher
-                        d'autres dates confirmées ou revenir au formulaire. */}
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={nextDatesLoading}
-                      onPress={() => void searchNextDates()}
-                      style={[s.emptyAction, { backgroundColor: accent }, nextDatesLoading && { opacity: 0.7 }]}
-                    >
-                      {nextDatesLoading
-                        ? <ActivityIndicator color="#FFFFFF" size="small" />
-                        : <Ionicons name="calendar-outline" color="#FFFFFF" size={18} />}
-                      <Text style={s.emptyActionText}>
-                        {nextDatesLoading ? 'Recherche en cours…' : 'Voir les prochains départs confirmés'}
-                      </Text>
-                    </Pressable>
-                    {nextDatesChecked && nextDates.length === 0 && !nextDatesError && (
-                      <Text style={s.nextDatesInfo}>
-                        Aucun bus confirmé sur cette liaison dans les 7 prochains jours.
-                        Les horaires restent consultables ci-dessous.
-                      </Text>
-                    )}
-                    {!!nextDatesError && <Text style={s.nextDatesInfo}>{nextDatesError}</Text>}
-                    {nextDates.length > 0 && (
-                      <View style={s.nextDateList}>
-                        <Text style={s.nextDatesTitle}>Départs confirmés à d’autres dates</Text>
-                        {nextDates.map(date => (
-                          <Pressable
-                            key={date}
-                            accessibilityRole="button"
-                            onPress={() => openNextDate(date)}
-                            style={s.nextDateOption}
-                          >
-                            <Text style={s.nextDateText}>{dateDetails(date).text}</Text>
-                            <Ionicons name="arrow-forward" color={accent} size={18} />
-                          </Pressable>
-                        ))}
-                      </View>
-                    )}
+                    {monthlyDeparturesChooser}
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => router.push('/buy-ticket')}

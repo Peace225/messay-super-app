@@ -496,7 +496,8 @@ export default function LoginScreen() {
                       autoComplete="tel"
                       autoCorrect={false}
                       maxLength={20}
-                      editable={!isBusy}
+                      editable={!loading}
+                      autoCapitalize="none"
                       accessibilityLabel="Numéro de téléphone"
                     />
                   </View>
@@ -521,7 +522,7 @@ export default function LoginScreen() {
                       autoCorrect={false}
                       textContentType="password"
                       autoComplete="current-password"
-                      editable={!isBusy}
+                      editable={!loading}
                       accessibilityLabel="Mot de passe"
                     />
                     <TouchableOpacity

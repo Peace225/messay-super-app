@@ -9,10 +9,31 @@ import { useAuthStore } from '../store/authStore';
 // 1. CONFIGURATION DE L'API MESSAY
 // ============================================================
 
-const API_URL = (
-  process.env.EXPO_PUBLIC_API_URL?.trim() ||
-  'https://messay-api.onrender.com/api'
-).replace(/\/+$/, '');
+// Toujours explicite : un AAB STAGING ne doit JAMAIS retomber sur Render Production.
+const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+const buildTarget = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV?.trim();
+if (!configuredApiUrl) {
+  throw new Error('Configuration MESSAY : EXPO_PUBLIC_API_URL manquante.');
+}
+const API_URL = configuredApiUrl.replace(/\/+$/, '');
+let parsedApiUrl: URL;
+try {
+  parsedApiUrl = new URL(API_URL);
+} catch {
+  throw new Error('Configuration MESSAY : URL API invalide.');
+}
+if (parsedApiUrl.pathname !== '/api' || parsedApiUrl.search || parsedApiUrl.hash ||
+    parsedApiUrl.username || parsedApiUrl.password ||
+    (!__DEV__ && parsedApiUrl.protocol !== 'https:')) {
+  throw new Error('Configuration MESSAY : API HTTPS /api requise pour les builds.');
+}
+if (buildTarget && buildTarget !== 'production' && buildTarget !== 'staging') {
+  throw new Error('Configuration MESSAY : cible inconnue.');
+}
+if (buildTarget === 'staging' &&
+    parsedApiUrl.origin === 'https://messay-api.onrender.com') {
+  throw new Error('Securite MESSAY : AAB STAGING dirige vers Render Production.');
+}
 
 const API_TIMEOUT = 90_000;
 

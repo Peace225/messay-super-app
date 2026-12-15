@@ -38,6 +38,14 @@
       "android": {
         "buildType": "apk"
       }
+    },
+    "google-play-internal-staging": {
+      "extends": "production",
+      "environment": "preview",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   },
   "submit": {

@@ -54,6 +54,55 @@ import adminGeniusPayFinanceRouter from './routes/adminGeniusPayFinance.routes';
 export { prisma };
 const app: Application = express();
 
+const messayStaging =
+  process.env.MESSAY_DEPLOY_ENV === 'staging';
+
+// Premier deploiement STAGING : diagnostic uniquement.
+// Aucun compte, reservation ou paiement accessible publiquement.
+if (messayStaging) {
+  app.use((req, res, next) => {
+    if (
+      req.path === '/health' &&
+      (req.method === 'GET' || req.method === 'HEAD')
+    ) {
+      next();
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(503).json({
+      code: 'MESSAY_STAGING_LOCKED',
+      message: 'Environnement de test en preparation.'
+    });
+  });
+}
+
+// STAGING : refuser les endpoints financiers avant tout routeur.
+if (messayStaging) {
+  app.use((req, res, next) => {
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(req.path).toLowerCase();
+    } catch {
+      res.status(400).json({ code: 'INVALID_PATH' });
+      return;
+    }
+
+    const financialPath =
+      /(^|\/)(paiements?|payments?|geniuspay|cinetpay|stripe|checkout|webhooks?|payouts?|withdrawals?|cashout|payer|pay|finance|wallet|portefeuille)(\/|$)/i;
+
+    if (financialPath.test(pathname)) {
+      res.status(503).json({
+        code: 'PAIEMENT_REEL_DESACTIVE_STAGING',
+        message: 'Les paiements reels sont indisponibles en demonstration.'
+      });
+      return;
+    }
+
+    next();
+  });
+}
+
 // Refus de démarrer STAGING sur une base ou avec des secrets non autorisés.
 const { assertMessayStaging } = require('./config/messayStaging.guard');
 assertMessayStaging();
@@ -160,7 +209,9 @@ app.use(cors(corsOptions));
 // Réception GeniusPay : AVANT express.json(), qui altérerait le corps brut
 // nécessaire à la vérification de la signature. INBOX seulement, désactivée
 // par défaut, sans émission de billets ni confirmation financière.
-app.use('/api/interurbain/webhooks/geniuspay', interurbainGeniusPayWebhookRouter);
+if (!messayStaging) {
+  app.use('/api/interurbain/webhooks/geniuspay', interurbainGeniusPayWebhookRouter);
+}
 app.use(express.json({ limit: '1mb' }));
 app.use(
   express.urlencoded({
@@ -362,7 +413,7 @@ app.use('/api/admin/transport', adminTransportRoutes);
 // L'activation d'une invitation utilise Supabase Auth, mais ne demande
 // pas encore de rôle actif dans une compagnie.
 // Inscription/consultation du statut : JWT Supabase vérifié dans le routeur, avant les routes privées.
-if (messayLocalWithoutCloud) {
+if (messayLocalWithoutCloud || messayStaging) {
   const unavailable = (_req: Request, res: Response) => {
     res.status(503).json({ code: 'SERVICE_CLOUD_DESACTIVE_EN_LOCAL',
       message: 'Module compagnie Supabase Cloud désactivé pour les essais Docker locaux.' });
@@ -424,7 +475,7 @@ if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
 // Catalogue commun, en lecture seule, pour le mobile et les dashboards.
 // Consultation read-only des billets QR authentifies (OFF par defaut).
 app.use('/api/interurbain/billets', creerRouterBilletQrPassager(prisma));
-if (messayLocalWithoutCloud) {
+if (messayLocalWithoutCloud || messayStaging) {
   app.use('/api/interurbain/catalogue', (_req: Request, res: Response) => {
     res.status(503).json({ code: 'CATALOGUE_CLOUD_DESACTIVE_EN_LOCAL',
       message: 'Catalogue Supabase Cloud indisponible en mode Docker local.' });

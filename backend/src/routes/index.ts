@@ -3,7 +3,7 @@ import authRoutes from './auth.routes';
 import courseRoutes from './course.routes';
 import userRoutes from './user.routes';
 import conducteurRoutes from './conducteur.routes';
-import paiementRoutes from './paiement.routes';
+
 import supportRoutes from './support.routes';
 import notificationRoutes from './notification.routes';
 import btpRoutes from './btp.routes';
@@ -24,7 +24,10 @@ router.use('/auth', authRoutes);
 router.use('/courses', courseRoutes); // 🚩 C'est ici que ça se joue pour Moussa
 router.use('/users', userRoutes);
 router.use('/conducteurs', conducteurRoutes);
-router.use('/paiements', paiementRoutes);
+if (process.env.MESSAY_DEPLOY_ENV !== 'staging') {
+  const paiementRoutes = require('./paiement.routes').default;
+  router.use('/paiements', paiementRoutes);
+}
 router.use('/support', supportRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/btp', btpRoutes);

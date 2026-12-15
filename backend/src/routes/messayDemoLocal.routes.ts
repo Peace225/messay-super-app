@@ -6,16 +6,26 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
+import { isMessayStagingNeon } from '../config/messayStaging.guard';
 import { authenticate } from '../middleware/auth';
 
 export const messayDemoLocalRouter = Router();
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const LOCAL_DB = 'postgresql://postgres:postgres@127.0.0.1:54322/messay_preprod_clone?schema=public';
 const allowed = () =>
-  process.env.NODE_ENV === 'development' &&
   process.env.MESSAY_DEMO_ENABLED === 'true' &&
-  process.env.DATABASE_URL === LOCAL_DB &&
-  process.env.DIRECT_URL === LOCAL_DB;
+  (
+    (
+      process.env.NODE_ENV === 'development' &&
+      process.env.DATABASE_URL === LOCAL_DB &&
+      process.env.DIRECT_URL === LOCAL_DB
+    ) ||
+    (
+      process.env.NODE_ENV === 'production' &&
+      process.env.MESSAY_DEPLOY_ENV === 'staging' &&
+      isMessayStagingNeon()
+    )
+  );
 
 const localOnly: RequestHandler = (_req, res, next) => {
   if (!allowed()) { res.status(404).json({ code: 'NOT_FOUND' }); return; }

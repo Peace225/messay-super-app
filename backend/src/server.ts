@@ -1,5 +1,5 @@
 import adminCompaniesRouter from './routes/adminCompanies.routes';
-import companySelfRegistrationRouter from './routes/companySelfRegistration.routes';
+
 import 'dotenv/config';
 import express, {
   type Application,
@@ -20,7 +20,7 @@ import { verifyAccessToken } from './utils/jwt';
 import { authenticate, authorize } from './middleware/auth';
 import swaggerSpec from './config/swagger';
 import routes from './routes';
-import { interurbainCatalogueRouter } from './routes/interurbainCatalogue.routes';
+
 // MESSAY Mobile — réservations STAGING et PRODUCTION, routes séparées.
 import { interurbainReservationRouter } from './routes/interurbainReservation.routes';
 import { interurbainReservationProductionRouter } from './routes/interurbainReservationProduction.routes';
@@ -31,22 +31,16 @@ import { messayDemoLocalRouter } from './routes/messayDemoLocal.routes';
 import logistiqueRoutes from './routes/logistique.routes';
 import profileRoutes from './routes/profile.routes';
 import adminTransportRoutes from './routes/adminTransport.routes';
-import {
-  companyDashboardGaresRouter,
-  messayInvitationActivationRouter,
-  requireMessayCompanyAccess,
-  messayCompanyDashboardErrorHandler,
-} from './routes/companyDashboardGares.routes';
+
 // MESSAY PRO : bus interurbains et planification des gares.
-import { messayBusRouter } from './routes/messayBus.routes';
-import { garePlanningRouter } from './routes/garePlaning.routes';
-import { messayEmbarquementRouter } from './routes/messayEmbarquement.routes';
+
+
+
 import {
   errorHandler,
   notFound,
 } from './middleware/errorHandler';
-import { messayChauffeursInterurbainsRouter }
-  from './routes/messayChauffeursInterurbains.routes';
+
 // MESSAY PUSH : registre des appareils, accessible via API authentifiée.
 import { pushDevicesRouter } from './routes/pushDevices.routes';
 import {
@@ -59,6 +53,28 @@ import adminGeniusPayFinanceRouter from './routes/adminGeniusPayFinance.routes';
 // Une seule instance Prisma pour l'ensemble du backend
 export { prisma };
 const app: Application = express();
+
+// Refus de démarrer STAGING sur une base ou avec des secrets non autorisés.
+const { assertMessayStaging } = require('./config/messayStaging.guard');
+assertMessayStaging();
+
+// Test local uniquement : aucun module exigeant les secrets Supabase Cloud n'est charge.
+// Refus strict si la base ne correspond pas au clone Docker audite.
+const messayLocalWithoutCloud = (() => {
+  if (process.env.MESSAY_LOCAL_WITHOUT_CLOUD !== 'true') return false;
+  const local = process.env.NODE_ENV === 'development' &&
+    (['DATABASE_URL', 'DIRECT_URL'] as const).every(name => {
+      try {
+        const u = new URL(process.env[name] || '');
+        return (u.hostname === '127.0.0.1' || u.hostname === 'localhost') &&
+          u.port === '54322' &&
+          decodeURIComponent(u.pathname) === '/messay_preprod_clone';
+      } catch { return false; }
+    });
+  if (!local) throw new Error('MESSAY_LOCAL_WITHOUT_CLOUD refuse : base Docker locale exacte obligatoire.');
+  console.warn('[MESSAY] Mode Docker local : routes compagnie Cloud et catalogue Cloud indisponibles (503).');
+  return true;
+})();
 
 // ============================================================
 // PROXY INVERSE RENDER — IP CLIENT POUR LA LIMITATION OTP
@@ -99,6 +115,7 @@ if (corsOrigins.includes('*')) {
 }
 if (
   process.env.NODE_ENV === 'production' &&
+  process.env.MESSAY_DEPLOY_ENV !== 'staging' &&
   corsOrigins.length === 0
 ) {
   throw new Error(
@@ -345,24 +362,42 @@ app.use('/api/admin/transport', adminTransportRoutes);
 // L'activation d'une invitation utilise Supabase Auth, mais ne demande
 // pas encore de rôle actif dans une compagnie.
 // Inscription/consultation du statut : JWT Supabase vérifié dans le routeur, avant les routes privées.
-app.use('/api/company-onboarding', companySelfRegistrationRouter);
-app.use('/api/company-dashboard', messayInvitationActivationRouter);
+if (messayLocalWithoutCloud) {
+  const unavailable = (_req: Request, res: Response) => {
+    res.status(503).json({ code: 'SERVICE_CLOUD_DESACTIVE_EN_LOCAL',
+      message: 'Module compagnie Supabase Cloud désactivé pour les essais Docker locaux.' });
+  };
+  app.use('/api/company-onboarding', unavailable);
+  app.use('/api/company-dashboard', unavailable);
+} else {
+  const companySelfRegistrationRouter = require('./routes/companySelfRegistration.routes').default;
+  const {
+    companyDashboardGaresRouter, messayInvitationActivationRouter,
+    requireMessayCompanyAccess, messayCompanyDashboardErrorHandler,
+  } = require('./routes/companyDashboardGares.routes');
+  const { messayBusRouter } = require('./routes/messayBus.routes');
+  const { garePlanningRouter } = require('./routes/garePlaning.routes');
+  const { messayEmbarquementRouter } = require('./routes/messayEmbarquement.routes');
+  const { messayChauffeursInterurbainsRouter } = require('./routes/messayChauffeursInterurbains.routes');
+  app.use('/api/company-onboarding', companySelfRegistrationRouter);
+  app.use('/api/company-dashboard', messayInvitationActivationRouter);
 
-// Le middleware partage l'identité Supabase et les droits relus en SQL
-// avec les routeurs privés montés en dessous, sans se fier au frontend.
-app.use('/api/company-dashboard', requireMessayCompanyAccess);
+  // Le middleware partage l'identité Supabase et les droits relus en SQL
+  // avec les routeurs privés montés en dessous, sans se fier au frontend.
+  app.use('/api/company-dashboard', requireMessayCompanyAccess);
 
-// Gares, équipes, invitations, transactions et rapports.
-app.use('/api/company-dashboard', companyDashboardGaresRouter);
-// Bus, affectations et réservations des sièges.
-app.use('/api/company-dashboard', messayBusRouter);
-// Planning des gares.
-app.use('/api/company-dashboard', garePlanningRouter);
-app.use('/api/company-dashboard', messayEmbarquementRouter);
-// Registre des chauffeurs de bus (distinct des tricycles).
-app.use('/api/company-dashboard', messayChauffeursInterurbainsRouter);
-// Respecter les statuts HTTP métier (401, 403, 404, 409, etc.).
-app.use('/api/company-dashboard', messayCompanyDashboardErrorHandler);
+  // Gares, équipes, invitations, transactions et rapports.
+  app.use('/api/company-dashboard', companyDashboardGaresRouter);
+  // Bus, affectations et réservations des sièges.
+  app.use('/api/company-dashboard', messayBusRouter);
+  // Planning des gares.
+  app.use('/api/company-dashboard', garePlanningRouter);
+  app.use('/api/company-dashboard', messayEmbarquementRouter);
+  // Registre des chauffeurs de bus (distinct des tricycles).
+  app.use('/api/company-dashboard', messayChauffeursInterurbainsRouter);
+  // Respecter les statuts HTTP métier (401, 403, 404, 409, etc.).
+  app.use('/api/company-dashboard', messayCompanyDashboardErrorHandler);
+}
 
 // MESSAY Mobile — réservations techniques, séparées par environnement.
 // STAGING/DEV : aucune écriture sur le projet de production.
@@ -370,11 +405,17 @@ app.use('/api/company-dashboard', messayCompanyDashboardErrorHandler);
 // et MESSAY_PROD_RESERVATIONS_ENABLED ne sont pas validées.
 // Ne crée ni paiement ni billet et ne choisit pas de siège.
 // Monter AVANT le catalogue et les gestionnaires de 404.
-if (process.env.NODE_ENV === 'development') {
+if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
+  // Billetterie fictive uniquement : aucune route de paiement réel.
+  app.use('/api/interurbain', messayDemoLocalRouter);
+} else if (process.env.NODE_ENV === 'development') {
   app.use('/api/interurbain', messayDemoLocalRouter);
   app.use('/api/interurbain', interurbainLocalStagingRouter);
   app.use('/api/interurbain', interurbainReservationRouter);
-} else if (process.env.NODE_ENV === 'production') {
+} else if (
+  process.env.NODE_ENV === 'production' &&
+  process.env.MESSAY_DEPLOY_ENV !== 'staging'
+) {
   app.use('/api/interurbain', interurbainReservationProductionRouter);
   // Contrat mobile connu ; HTTP 503 maintenu jusqu'aux migrations financières.
   app.use('/api/interurbain', interurbainPaiementProductionRouter);
@@ -383,7 +424,15 @@ if (process.env.NODE_ENV === 'development') {
 // Catalogue commun, en lecture seule, pour le mobile et les dashboards.
 // Consultation read-only des billets QR authentifies (OFF par defaut).
 app.use('/api/interurbain/billets', creerRouterBilletQrPassager(prisma));
-app.use('/api/interurbain', interurbainCatalogueRouter);
+if (messayLocalWithoutCloud) {
+  app.use('/api/interurbain/catalogue', (_req: Request, res: Response) => {
+    res.status(503).json({ code: 'CATALOGUE_CLOUD_DESACTIVE_EN_LOCAL',
+      message: 'Catalogue Supabase Cloud indisponible en mode Docker local.' });
+  });
+} else {
+  const { interurbainCatalogueRouter } = require('./routes/interurbainCatalogue.routes');
+  app.use('/api/interurbain', interurbainCatalogueRouter);
+}
 // MESSAY PUSH : API du registre des appareils (JWT obligatoire dans le routeur).
 // Routes disponibles : POST et DELETE /api/push/devices.
 // Monter AVANT le routeur général /api et les gestionnaires 404 / erreurs.
@@ -954,7 +1003,12 @@ if (
   throw new Error('PORT invalide');
 }
 httpServer.listen(PORT, '0.0.0.0', () => {
-  demarrerMessayGeniusPayScheduler();
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.MESSAY_DEPLOY_ENV !== 'staging'
+  ) {
+    demarrerMessayGeniusPayScheduler();
+  }
   console.log(
     `🚀 MESSAY API opérationnelle sur le port ${PORT}`
   );

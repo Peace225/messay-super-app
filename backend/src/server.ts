@@ -75,6 +75,12 @@ if (messayStaging) {
     // Ne jamais ouvrir OTP ni inscription historique ici.
     // STAGING : consultations tricycle uniquement.
     // Aucun POST, PATCH, DELETE ni Socket.IO.
+    // STAGING : autorisation HTTP limitee a la disponibilite.
+    const allowedStagingTricycleAvailability =
+      process.env.MESSAY_STAGING_TRICYCLE_AVAILABILITY_ENABLED === 'true' &&
+      req.method === 'PATCH' &&
+      req.path === '/api/conducteurs/me/disponibilite';
+
     const allowedStagingTricycleRead =
       process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED === 'true' &&
       req.method === 'GET' &&
@@ -96,6 +102,7 @@ if (messayStaging) {
       );
 
     if (
+      allowedStagingTricycleAvailability ||
       allowedStagingTricycleRead ||
       allowedDemoRoute ||
       allowedStagingPassengerAuth ||

@@ -20,7 +20,25 @@ router.use((req: Request, res: Response, next: NextFunction): void => {
 
 // Conducteur connecté. Toujours AVANT /:id.
 router.get('/me/disponibilite', authorize('CONDUCTEUR'), getMyAvailability);
-router.patch('/me/disponibilite', authorize('CONDUCTEUR'), setMyAvailability);
+router.patch(
+  '/me/disponibilite',
+  authorize('CONDUCTEUR'),
+  (req: Request, res: Response, next: NextFunction): void => {
+    if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
+      const expectedId = process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
+      if (
+        process.env.MESSAY_STAGING_TRICYCLE_AVAILABILITY_ENABLED !== 'true' ||
+        !expectedId ||
+        req.user?.id !== expectedId
+      ) {
+        res.status(403).json({ code: 'MESSAY_STAGING_DRIVER_FORBIDDEN' });
+        return;
+      }
+    }
+    next();
+  },
+  setMyAvailability
+);
 
 // Back-office administratif : ne jamais exposer ces opérations à un simple conducteur.
 router.get('/', authorize('ADMIN'), (req, res) => controller.getConducteurs(req, res));

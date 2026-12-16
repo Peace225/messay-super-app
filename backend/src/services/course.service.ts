@@ -31,6 +31,14 @@ function mondayOfCurrentWeek(): Date {
   return start;
 }
 
+
+const STAGING_TRICYCLE_MARKER = 'MESSAY-STAGING-TRICYCLE-TEST:';
+
+const stagingCourseFilter = () =>
+  process.env.MESSAY_DEPLOY_ENV === 'staging'
+    ? { departAdresse: { startsWith: STAGING_TRICYCLE_MARKER } }
+    : {};
+
 export class CourseService {
   private async getVerifiedConducteur(userId: string) {
     const conducteur = await prisma.conducteur.findUnique({
@@ -176,7 +184,7 @@ export class CourseService {
   async getConducteurCourses(userId: string) {
     const conducteur = await this.getVerifiedConducteur(userId);
     return prisma.course.findMany({
-      where: { conducteurId: conducteur.id },
+      where: { conducteurId: conducteur.id, ...stagingCourseFilter() },
       orderBy: { createdAt: 'desc' },
       include: COURSE_INCLUDE,
     });
@@ -187,7 +195,7 @@ export class CourseService {
     const conducteur = await this.getVerifiedConducteur(userId);
     if (conducteur.statut !== 'DISPONIBLE' || !conducteur.disponible || !conducteur.isAvailable) return [];
     return prisma.course.findMany({
-      where: { statut: 'EN_ATTENTE', conducteurId: null },
+      where: { statut: 'EN_ATTENTE', conducteurId: null, ...stagingCourseFilter() },
       take: 50,
       orderBy: { createdAt: 'desc' },
       include: AVAILABLE_COURSE_INCLUDE,
@@ -196,7 +204,7 @@ export class CourseService {
 
   async getUserCourses(userId: string) {
     return prisma.course.findMany({
-      where: { userId },
+      where: { userId, ...stagingCourseFilter() },
       orderBy: { createdAt: 'desc' },
       include: COURSE_INCLUDE,
     });
@@ -210,7 +218,13 @@ export class CourseService {
     });
     if (!requester || requester.isBlocked) throw new CourseError('Accès refusé', 403);
     const course = await prisma.course.findUnique({ where: { id }, include: COURSE_INCLUDE });
-    if (!course) throw new CourseError('Course introuvable', 404);
+    if (
+      !course ||
+      (process.env.MESSAY_DEPLOY_ENV === 'staging' &&
+        !course.departAdresse.startsWith(STAGING_TRICYCLE_MARKER))
+    ) {
+      throw new CourseError('Course introuvable', 404);
+    }
     if (requester.role !== 'ADMIN' && course.userId !== requesterId && course.conducteur?.userId !== requesterId) {
       throw new CourseError('Cette course ne vous appartient pas', 403);
     }

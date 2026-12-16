@@ -81,6 +81,17 @@ if (messayStaging) {
       req.method === 'PATCH' &&
       req.path === '/api/conducteurs/me/disponibilite';
 
+
+    const allowedStagingTricycleCourse =
+      process.env.MESSAY_STAGING_TRICYCLE_COURSES_ENABLED === 'true' &&
+      (
+        (req.method === 'POST' && req.path === '/api/courses') ||
+        (req.method === 'GET' &&
+          /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(req.path)) ||
+        (req.method === 'PATCH' &&
+          /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(accepter|demarrer|terminer)$/i.test(req.path))
+      );
+
     const allowedStagingTricycleRead =
       process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED === 'true' &&
       req.method === 'GET' &&
@@ -102,6 +113,7 @@ if (messayStaging) {
       );
 
     if (
+      allowedStagingTricycleCourse ||
       allowedStagingTricycleAvailability ||
       allowedStagingTricycleRead ||
       allowedDemoRoute ||

@@ -82,3 +82,5 @@ jobs:
           path: MESSAY-GOOGLE-TESTEURS.aab
           retention-days: 7
           if-no-files-found: error
+
+# Relance explicite de la compilation AAB TEST apres certification GPS HTTPS.

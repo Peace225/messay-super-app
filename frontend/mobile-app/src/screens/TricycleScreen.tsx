@@ -116,9 +116,20 @@ const sameRide = (event: RideSignal, activeId: string | null): boolean =>
 
 // Même backend que src/services/api.ts ; aucun secret Google embarqué sur mobile.
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL?.trim() ||
+const configuredTricycleApi = process.env.EXPO_PUBLIC_API_URL?.trim();
 
-  'https://messay-api.onrender.com/api').replace(/\/+$/, '');
+if (!configuredTricycleApi) {
+  throw new Error('MESSAY : URL API tricycle manquante.');
+}
+
+const API_URL = configuredTricycleApi.replace(/\/+$/, '');
+
+if (
+  process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging' &&
+  API_URL !== 'https://messay-api-staging.onrender.com/api'
+) {
+  throw new Error('MESSAY : tricycle doit utiliser API STAGING.');
+}
 
 async function fetchRoadRoute(from: Coords, to: Coords, signal: AbortSignal): Promise<RoadRoute> {
 

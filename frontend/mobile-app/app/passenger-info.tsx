@@ -1,3 +1,7 @@
+import {
+  assertDemoEnvironment,
+  interurbainDemoApi,
+} from '../src/services/interurbainDemoApi';
 /**
  * MESSAY — Informations passager (production, billetterie interurbaine).
  * Passe les identifiants de ligne, départ programmé et gares au checkout.
@@ -347,6 +351,7 @@ export default function PassengerInfo() {
     gare_arrivee_liee?: string;
 
     tier?: string;
+    demo?: string;
 
   }>();
 
@@ -567,6 +572,28 @@ export default function PassengerInfo() {
   };
 
   const onNext = async () => {
+    const staging =
+      process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging';
+
+    const demoRequested = read(params.demo) === 'true';
+
+    if (staging !== demoRequested) {
+      Alert.alert(
+        'Environnement incompatible',
+        'Revenez a la recherche des departs.'
+      );
+      return;
+    }
+
+    if (staging) {
+      try {
+        assertDemoEnvironment();
+      } catch {
+        Alert.alert('Environnement DEMO invalide');
+        return;
+      }
+    }
+
     if (submitting || attemptedRef.current) {
       Alert.alert('Réservation à vérifier',
         'Une tentative est déjà en cours ou sa réponse est incertaine. Vérifiez votre dossier avant de recommencer.');
@@ -584,6 +611,31 @@ export default function PassengerInfo() {
     try {
       const requestId = requestIdRef.current ?? Crypto.randomUUID();
       requestIdRef.current = requestId;
+
+      if (staging) {
+        const hold = await interurbainDemoApi.reserve(
+          affectationId,
+          requestId
+        );
+
+        router.push({
+          pathname: '/checkout-demo',
+          params: {
+            reservation_id: hold.reservation_id,
+            expire_le: hold.expire_le,
+            nom: nom.trim().replace(/\s+/g, ' '),
+            phone: phone.trim(),
+            company,
+            depart,
+            destination,
+            date: departureDateIso,
+            heure,
+          },
+        });
+
+        return;
+      }
+
       const response = await api.post<unknown>('/interurbain/mobile/reservations', {
         affectation_id: affectationId,
         request_id: requestId,

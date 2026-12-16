@@ -1,3 +1,4 @@
+import MyDemoTicketsScreen from './MyDemoTicketsScreen';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -116,6 +117,14 @@ function formatPrice(value: number): string {
 }
 
 export default function MyTicketsScreen() {
+  if (process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging') {
+    return <MyDemoTicketsScreen />;
+  }
+
+  return <ProductionTicketsScreen />;
+}
+
+function ProductionTicketsScreen() {
   const router = useRouter();
   const authUserId = useAuthStore((state) => state.user?.id ?? null);
   const [activeTab, setActiveTab] = useState<Tab>('upcoming');

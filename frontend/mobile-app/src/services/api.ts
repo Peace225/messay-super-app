@@ -31,8 +31,8 @@ if (buildTarget && buildTarget !== 'production' && buildTarget !== 'staging') {
   throw new Error('Configuration MESSAY : cible inconnue.');
 }
 if (buildTarget === 'staging' &&
-    parsedApiUrl.origin === 'https://messay-api.onrender.com') {
-  throw new Error('Securite MESSAY : AAB STAGING dirige vers Render Production.');
+    API_URL !== 'https://messay-api-staging.onrender.com/api') {
+  throw new Error('MESSAY : URL STAGING obligatoire.');
 }
 
 const API_TIMEOUT = 90_000;

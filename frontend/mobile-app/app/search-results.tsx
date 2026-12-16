@@ -42,6 +42,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { supabase } from '../src/services/supabase';
 import api from '../src/services/api';
+import { interurbainDemoApi } from '../src/services/interurbainDemoApi';
 // MESSAY_DESIGN_CERTIFIED_MERGE_V1 — les départs visibles restent ceux de l'interface validée,
 // mais leur réservabilité exige une preuve indépendante de l'API certifiée.
 type CertifiedDeparture = {
@@ -282,6 +283,10 @@ interface SuggestionCompagnie {
 }
 
 interface Trip {
+  demo?: true;
+  demoReservable?: boolean;
+  demoPlaces?: number;
+
 
   key: string;
 
@@ -922,6 +927,50 @@ function AnimatedAlternativeCard({ item, index, reducedMotion, accent, onPress }
 
 }
 
+// MESSAY_STAGING_NEON_CATALOGUE_MOBILE_V1 : catalogue public sans JWT ni Supabase.
+// Le service STAGING n'expose aucun bus certifié ou siège réservable à ce stade.
+const MESSAY_MOBILE_STAGING = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging';
+const MESSAY_STAGING_API = 'https://messay-api-staging.onrender.com/api';
+
+type StagingCompany = CompanyRow & { disponible?: boolean };
+type StagingCompaniesResponse = {
+  environnement: string;
+  compagnies: StagingCompany[];
+};
+type StagingDestination = {
+  id: string;
+  ville: string;
+  prix: number | null;
+  duree: string | null;
+  gare_depart_id: string | null;
+  gare_arrivee_id: string | null;
+  horaires: Array<{ id: string; destination_id: string; heure_depart: string }>;
+};
+type StagingCatalogueResponse = {
+  environnement: string;
+  compagnie: StagingCompany;
+  gares: Station[];
+  destinations: StagingDestination[];
+  offres: Array<{ reservable: boolean; disponibilite_confirmee: boolean }>;
+};
+
+/** Pas de jeton utilisateur, pas de cookie et aucune URL Production. */
+async function getStagingPublic<T>(path: string): Promise<T> {
+  const configured = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  if (!MESSAY_MOBILE_STAGING || configured !== MESSAY_STAGING_API) {
+    throw new Error('MESSAY : configuration API STAGING non conforme.');
+  }
+  const response = await fetch(`${MESSAY_STAGING_API}${path}`, {
+    method: 'GET',
+    credentials: 'omit',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Catalogue MESSAY STAGING indisponible (HTTP ${response.status}).`);
+  }
+  return (await response.json()) as T;
+}
+
 export default function SearchResultsScreen() {
 
   const router = useRouter();
@@ -1051,10 +1100,160 @@ export default function SearchResultsScreen() {
 
     try {
 
-      if (!companyId || !origin || !destination || !travelDate.valid) {
+      if ((!companyId && !MESSAY_MOBILE_STAGING) || !origin || !destination || !travelDate.valid) {
 
         throw new Error('Vérifiez la compagnie, le départ, la destination et la date sélectionnés.');
 
+      }
+
+      // STAGING : uniquement les endpoints publics Neon, sans appeler Supabase
+      // ni les routes de départs certifiés encore verrouillées par Render.
+      if (MESSAY_MOBILE_STAGING) {
+        const directory = await getStagingPublic<StagingCompaniesResponse>('/interurbain/compagnies');
+        if (directory.environnement !== 'staging' || !Array.isArray(directory.compagnies)) {
+          throw new Error('Répertoire STAGING invalide.');
+        }
+        const selectedCompany = directory.compagnies.find(item => item.id === companyId) ??
+          directory.compagnies.find(item => !companyId &&
+            normalize(item.name) === normalize(companyParamName));
+        const verifiedCompanies = directory.compagnies.filter(item =>
+          item.is_active === true && item.is_verified === true);
+        const chosen = selectedCompany ??
+          (!companyId && !companyParamName && verifiedCompanies.length === 1
+            ? verifiedCompanies[0] : undefined);
+        if (!chosen || !CERTIFIED_UUID.test(chosen.id)) {
+          throw new Error('Sélectionnez une compagnie disponible dans le catalogue MESSAY.');
+        }
+
+        const catalogue = await getStagingPublic<StagingCatalogueResponse>(
+          `/interurbain/catalogue?company_id=${encodeURIComponent(chosen.id)}`
+        );
+        if (catalogue.environnement !== 'staging' || catalogue.compagnie?.id !== chosen.id ||
+            !Array.isArray(catalogue.gares) || !Array.isArray(catalogue.destinations) ||
+            !Array.isArray(catalogue.offres)) {
+          throw new Error('Le catalogue Neon retourné est invalide.');
+        }
+        if (catalogue.offres.some(offer =>
+          offer.reservable !== false || offer.disponibilite_confirmee !== false)) {
+          throw new Error('Le catalogue STAGING ne doit proposer aucune réservation réelle.');
+        }
+        if (request !== requestCounter.current) return;
+
+        const allStations: Station[] = catalogue.gares.map(gare => ({
+          ...gare, company_id: chosen.id,
+        }));
+        const stationMap = new Map(allStations.map(gare => [gare.id, gare]));
+        const lignes: ProgrammeLigne[] = catalogue.destinations.flatMap(row => {
+          const departure = row.gare_depart_id
+            ? stationMap.get(row.gare_depart_id) : undefined;
+          // Ne pas inventer la ville de départ pour une destination non liée à une gare.
+          if (!departure) return [];
+          const arrival = row.gare_arrivee_id
+            ? stationMap.get(row.gare_arrivee_id) : undefined;
+          if (row.gare_arrivee_id && !arrival) return [];
+          if (arrival && !sameCity(arrival.ville, row.ville)) return [];
+          const horaires = (Array.isArray(row.horaires) ? row.horaires : [])
+            .map(horaire => ({
+              horaireId: String(horaire.id),
+              heureDepart: hoursOnly(horaire.heure_depart),
+            }))
+            .filter((horaire): horaire is { horaireId: string; heureDepart: string } =>
+              horaire.heureDepart !== null);
+          return [{
+            destinationId: row.id,
+            villeDepart: departure.ville,
+            villeArrivee: arrival?.ville ?? row.ville,
+            gareDepart: departure.nom,
+            gareArrivee: arrival?.nom ?? null,
+            prix: typeof row.prix === 'number' && Number.isFinite(row.prix) && row.prix >= 0
+              ? row.prix : null,
+            duree: row.duree,
+            horaires,
+          }];
+        });
+
+        setCompany({ ...catalogue.compagnie, ...chosen });
+        setStations(allStations);
+        setNearbyStations(allStations.filter(gare => !sameCity(gare.ville, origin)).slice(0, 8));
+        const demoDate = travelDate.iso;
+
+        const demoDepartures = demoDate
+          ? await interurbainDemoApi.getDepartures(
+              chosen.id,
+              demoDate
+            )
+          : [];
+
+        if (request !== requestCounter.current) return;
+
+        const demoTrips: Trip[] = demoDepartures.flatMap(
+          (row): Trip[] => {
+            const departure = allStations.find(
+              station => station.id === row.gare_id
+            );
+
+            const arrival = row.gare_arrivee_id
+              ? allStations.find(
+                  station => station.id === row.gare_arrivee_id
+                ) ?? null
+              : null;
+
+            if (!departure) return [];
+
+            if (row.gare_arrivee_id && !arrival) return [];
+
+            if (!sameCity(row.ville_depart, origin) ||
+                !sameCity(row.ville_arrivee, destination)) {
+              return [];
+            }
+
+            const time = hoursOnly(row.heure_depart);
+
+            if (!time ||
+                !estDepartFutur(row.date_depart, time)) {
+              return [];
+            }
+
+            return [{
+              key: `demo-${row.affectation_id}`,
+              affectationId: row.affectation_id,
+              busLabel: 'DEMONSTRATION',
+              capacite: row.capacite_snapshot,
+              destinationId: row.destination_id,
+              horaireId: row.horaire_id,
+              time,
+              arrival: null,
+              duration: row.duree,
+              price: row.prix_fcfa,
+              departureStation: departure,
+              arrivalStation: arrival,
+              arrivalLinked: arrival !== null,
+              company: { ...catalogue.compagnie, ...chosen },
+              demo: true,
+              demoReservable: row.reservable_demo,
+              demoPlaces: row.places_disponibles,
+            }];
+          }
+        );
+
+        setTrips(demoTrips);
+
+        // Ne jamais confondre certification DEMO et production.
+        setCertifiedIds([]);
+        setEligibleDepartKeys([]);
+        setProgrammesLignes(lignes);
+        setProgrammesError(null);
+        setShowAllProgrammes(false);
+        setAlternatives(verifiedCompanies
+          .filter(item => item.id !== chosen.id)
+          .slice(0, 4)
+          .map(item => ({ company: item, price: null, routes: 0,
+            certainty: 'discovery' as const })));
+        setAlternativesError(null);
+        setDepartureId('all');
+        setArrivalId('all');
+        setHourId('');
+        return;
       }
 
       // Une gare ou une destination doit appartenir à la compagnie. Aucune donnée fictive.
@@ -1486,7 +1685,7 @@ export default function SearchResultsScreen() {
 
     }
 
-  }, [companyId, destination, origin, travelDate.iso, travelDate.valid,
+  }, [companyId, companyParamName, destination, origin, travelDate.iso, travelDate.valid,
 
       requestedDepartureStation, requestedArrivalStation, requestedScheduleId]);
 
@@ -1634,7 +1833,26 @@ export default function SearchResultsScreen() {
   // siège ou paiement n'est créé ici. Le backend doit ensuite confirmer un
   // blocage de capacité et le montant réel avant toute transaction.
   const onBook = (trip: Trip) => {
-    if (!CERTIFIED_UUID.test(trip.affectationId) || !certifiedIds.includes(trip.affectationId)) {
+    if (MESSAY_MOBILE_STAGING) {
+      if (
+        trip.demo !== true ||
+        trip.demoReservable !== true ||
+        (trip.demoPlaces ?? 0) <= 0
+      ) {
+        Alert.alert(
+          'Reservation DEMO indisponible',
+          'Ce depart ne peut pas etre reserve actuellement.'
+        );
+        return;
+      }
+    }
+
+    if (
+      !CERTIFIED_UUID.test(trip.affectationId) ||
+      (!MESSAY_MOBILE_STAGING &&
+        (trip.demo === true ||
+         !certifiedIds.includes(trip.affectationId)))
+    ) {
       Alert.alert('Départ non certifié', 'Ce départ ne peut pas être réservé pour le moment.');
       return;
     }
@@ -1684,6 +1902,7 @@ export default function SearchResultsScreen() {
         destinationId: trip.destinationId,
         horaireId: trip.horaireId,
         attributionSiege: 'COMPAGNIE_APRES_PAIEMENT',
+        demo: MESSAY_MOBILE_STAGING ? 'true' : 'false',
       },
     });
   };
@@ -1721,7 +1940,7 @@ export default function SearchResultsScreen() {
 
   // Le sélecteur mensuel est accessible aussi lorsqu'un départ est trouvé
   // pour le jour choisi : il ne masque jamais les autres jours du mois.
-  const monthlyDeparturesChooser = !loading && !error && travelDate.valid &&
+  const monthlyDeparturesChooser = !MESSAY_MOBILE_STAGING && !loading && !error && travelDate.valid &&
     company?.is_active === true && company?.is_verified === true ? (
     <View style={{ marginTop: 16 }}>
       <Text style={s.nextDatesTitle}>Départs confirmés du mois</Text>
@@ -1791,7 +2010,7 @@ export default function SearchResultsScreen() {
 
                 <Text style={s.overline}>MESSAY · BILLETTERIE</Text>
 
-                <Text style={s.headerTitle}>Voyages disponibles</Text>
+                <Text style={s.headerTitle}>{MESSAY_MOBILE_STAGING ? 'Horaires indicatifs' : 'Voyages disponibles'}</Text>
 
               </View>
 
@@ -1850,7 +2069,7 @@ export default function SearchResultsScreen() {
 
       {loading ? (
 
-        <View style={s.loader}><ActivityIndicator size="large" color={accent}/><Text style={s.loaderText}>Recherche des bus programmés…</Text></View>
+        <View style={s.loader}><ActivityIndicator size="large" color={accent}/><Text style={s.loaderText}>{MESSAY_MOBILE_STAGING ? 'Chargement du catalogue Neon…' : 'Recherche des bus programmés…'}</Text></View>
 
       ) : (
 
@@ -1884,8 +2103,9 @@ export default function SearchResultsScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={s.noticeTitle}>Information sur les départs</Text>
                     <Text style={s.noticeText}>
-                      Les billets vendus en ligne et au guichet partagent le même stock de places.
-                      La compagnie attribue le siège après confirmation du paiement.
+                      {MESSAY_MOBILE_STAGING
+                        ? 'Catalogue de démonstration : horaires indicatifs, sans bus confirmé, réservation ni paiement réel.'
+                        : 'Les billets vendus en ligne et au guichet partagent le même stock de places. La compagnie attribue le siège après confirmation du paiement.'}
                     </Text>
                   </View>
                 </View>
@@ -1935,7 +2155,12 @@ export default function SearchResultsScreen() {
 
                     key={trip.key} trip={trip} index={index} reducedMotion={reducedMotion} color={accent}
 
-                    blocked={expired || !estDepartFutur(travelDate.iso || '', trip.time) || company?.is_active !== true || company?.is_verified !== true || trip.price === null || trip.price <= 0}
+                    blocked={
+                      (MESSAY_MOBILE_STAGING &&
+                        (trip.demo !== true ||
+                         trip.demoReservable !== true ||
+                         (trip.demoPlaces ?? 0) <= 0)) ||
+                      expired || !estDepartFutur(travelDate.iso || '', trip.time) || company?.is_active !== true || company?.is_verified !== true || trip.price === null || trip.price <= 0}
 
                     onBook={() => onBook(trip)} />)}
 
@@ -1962,7 +2187,7 @@ export default function SearchResultsScreen() {
                     </View>
 
                     {/* MESSAY_G6_CALENDRIER_MOTION : horaires publiés, jamais réservables */}
-                    {!expired &&
+                    {!MESSAY_MOBILE_STAGING && !expired &&
                       company?.is_active === true &&
                       company?.is_verified === true &&
                       programmesTrajet.length > 0 && (

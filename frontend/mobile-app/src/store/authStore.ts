@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { stopTricycleBackgroundGps } from '../services/tricycleBackgroundGps';
 import { revokePushDeviceOnLogout } from '../services/pushDeviceApi';
 
 // Conserve les rôles historiques pour ne pas casser les dashboards / écrans conducteurs.
@@ -131,6 +132,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    try {
+      await stopTricycleBackgroundGps();
+    } catch (error) {
+      console.warn('[MESSAY/GPS] Arrêt natif échoué', error);
+    }
     const token = get().accessToken;
     if (token) {
       try {

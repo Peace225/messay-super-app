@@ -1,3 +1,4 @@
+import '../src/services/tricycleBackgroundGps';
 import { useEffect } from 'react';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

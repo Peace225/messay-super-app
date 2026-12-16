@@ -16,7 +16,10 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { io, type Socket } from 'socket.io-client';
-import * as Location from 'expo-location';
+import {
+  startTricycleBackgroundGps,
+  stopTricycleBackgroundGps,
+} from '../services/tricycleBackgroundGps';
 import { useAuthStore } from '../store/authStore';
 import api from '../services/api';
 import { courseService } from '../services/courseService';
@@ -114,7 +117,18 @@ export default function ConducteurCoursesScreen() {
         courseService.getWeeklyStats(),
       ]);
 
-      const hasActiveRide = mine.some(c => c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS');
+      const hasActiveRide = mine.some(
+        c => c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS'
+      );
+
+      // Ignorer une réponse ancienne avant toute action GPS.
+      if (!mountedRef.current ||
+          requestId !== requestIdRef.current) return;
+
+      // Réconciliation avec le serveur.
+      if (!hasActiveRide) {
+        await stopTricycleBackgroundGps();
+      }
       const canSeeAvailable = status.isOnline && status.isVerified && !hasActiveRide;
       const available = canSeeAvailable ? await courseService.getAvailableCourses() : [];
 
@@ -200,44 +214,37 @@ export default function ConducteurCoursesScreen() {
     };
   }, [isDriver, accessToken, loadDashboard]);
 
-  // GPS réel en AVANT-PLAN uniquement. Arrêt automatique hors course.
+  // GPS natif Android : indépendant du cycle de vie de cet écran.
   useEffect(() => {
-    if (!isDriver || !accessToken || !gpsActiveCourseId) return;
-    let alive = true;
-    let subscription: Location.LocationSubscription | null = null;
-    const start = async (): Promise<void> => {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!alive) return;
-      if (permission.status !== 'granted') {
-        Alert.alert('Position nécessaire',
-          'Autorise la localisation pour partager la position pendant la course.');
-        return;
+    if (!isDriver || !accessToken || !user?.id || !gpsActiveCourseId) {
+      // Ne pas couper un service actif à cause d'un simple
+      // démontage de l'écran : seules les transitions métier,
+      // la déconnexion et l'absence confirmée de course l'arrêtent.
+      return;
+    }
+
+    let active = true;
+
+    void startTricycleBackgroundGps(
+      gpsActiveCourseId,
+      user.id
+    ).catch(error => {
+      if (active) {
+        Alert.alert(
+          'Suivi GPS indisponible',
+          error instanceof Error
+            ? error.message
+            : 'Impossible de démarrer le GPS.'
+        );
       }
-      const watcher = await Location.watchPositionAsync({
-        accuracy: Location.Accuracy.High,
-        timeInterval: 3000,
-        distanceInterval: 5,
-      }, ({ coords }) => {
-        if (!alive || (coords.accuracy !== null && coords.accuracy > 100)) return;
-        const socket = gpsSocketRef.current;
-        if (!socket?.connected) return;
-        socket.emit('driver_location', {
-          courseId: gpsActiveCourseId,
-          lat: coords.latitude,
-          lng: coords.longitude,
-        });
-      });
-      if (!alive) watcher.remove();
-      else subscription = watcher;
-    };
-    void start().catch(err => {
-      if (alive) console.warn('[MESSAY/GPS]', String(err));
     });
+
     return () => {
-      alive = false;
-      subscription?.remove();
+      // Ne pas arrêter une nouvelle course depuis un ancien effet.
+      // L'arrêt est commandé par les transitions métier.
+      active = false;
     };
-  }, [isDriver, accessToken, gpsActiveCourseId]);
+  }, [isDriver, accessToken, user?.id, gpsActiveCourseId]);
 
   const onRefresh = useCallback(() => {
     void loadDashboard(true);
@@ -272,7 +279,10 @@ export default function ConducteurCoursesScreen() {
     try {
       if (action === 'accepter') await courseService.acceptCourse(id);
       if (action === 'demarrer') await courseService.startCourse(id);
-      if (action === 'terminer') await courseService.completeCourse(id);
+      if (action === 'terminer') {
+          await courseService.completeCourse(id);
+          await stopTricycleBackgroundGps();
+        }
       await loadDashboard();
       Alert.alert('Succès', action === 'accepter'
         ? 'Course acceptée.'

@@ -93,7 +93,8 @@
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "MESSAY utilise ta position pour trouver les tricycles les plus proches.",
-          "isAndroidBackgroundLocationEnabled": true
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [

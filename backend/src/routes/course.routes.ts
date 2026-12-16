@@ -1,5 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import prisma from '../config/database';
+import { getIO } from '../server';
 import { CourseController } from '../controllers/course.controller';
 import { authenticate, authorize } from '../middleware/auth';
 import { validate } from '../middleware/validate';
@@ -158,6 +159,147 @@ router.get('/weekly-stats', authorize('CONDUCTEUR', 'ADMIN'), controller.getWeek
 
 router.get('/', controller.getUserCourses);
 router.post('/', authorize('USER'), validate(createCourseSchema), controller.createCourse);
+
+
+// Limitation par conducteur/course, dans ce processus serveur.
+const gpsHttpThrottle = new Map<
+  string,
+  { busy: boolean; lastAcceptedAt: number; lastSeenAt: number }
+>();
+const GPS_HTTP_INTERVAL_MS = 2000;
+
+// GPS HTTPS pour la tache native Android.
+// Le JWT authentifie le conducteur ; aucun conducteurId client n'est accepte.
+router.post('/:id/location', authorize('CONDUCTEUR'), async (req: Request, res: Response): Promise<void> => {
+  const staging = process.env.MESSAY_DEPLOY_ENV === 'staging';
+
+  if (staging && (
+    process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED !== 'true' ||
+    req.user?.id !== process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID
+  )) {
+    res.status(403).json({ code: 'GPS_FORBIDDEN' });
+    return;
+  }
+
+  const { lat, lng } = req.body ?? {};
+  if (
+    typeof lat !== 'number' || typeof lng !== 'number' ||
+    !Number.isFinite(lat) || !Number.isFinite(lng) ||
+    lat < -90 || lat > 90 || lng < -180 || lng > 180
+  ) {
+    res.status(400).json({ code: 'GPS_COORDINATES_INVALID' });
+    return;
+  }
+
+  const throttleKey = `${req.user!.id}:${req.params.id}`;
+  const now = Date.now();
+
+  // Eviter une accumulation illimitee d'anciennes courses.
+  if (gpsHttpThrottle.size > 1000) {
+    for (const [key, entry] of gpsHttpThrottle) {
+      if (!entry.busy && now - entry.lastSeenAt > 600000) {
+        gpsHttpThrottle.delete(key);
+      }
+    }
+  }
+
+  const previous = gpsHttpThrottle.get(throttleKey);
+
+  if (
+    previous?.busy ||
+    (previous && now - previous.lastAcceptedAt < GPS_HTTP_INTERVAL_MS)
+  ) {
+    res.setHeader('Retry-After', '2');
+    res.status(429).json({ code: 'GPS_RATE_LIMITED' });
+    return;
+  }
+
+  gpsHttpThrottle.set(throttleKey, {
+    busy: true,
+    lastAcceptedAt: previous?.lastAcceptedAt ?? 0,
+    lastSeenAt: now,
+  });
+
+  try {
+    const conducteur = await prisma.conducteur.findUnique({
+      where: { userId: req.user!.id },
+      select: {
+        id: true,
+        isVerified: true,
+        user: { select: { isBlocked: true, role: true } },
+      },
+    });
+
+    if (!conducteur?.isVerified ||
+        conducteur.user.isBlocked ||
+        conducteur.user.role !== 'CONDUCTEUR') {
+      res.status(403).json({ code: 'GPS_DRIVER_FORBIDDEN' });
+      return;
+    }
+
+    const updated = await prisma.course.updateMany({
+      where: {
+        id: req.params.id,
+        conducteurId: conducteur.id,
+        statut: { in: ['ACCEPTEE', 'EN_COURS'] },
+        ...(staging ? {
+          userId: process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID,
+          departAdresse: { startsWith: 'MESSAY-STAGING-TRICYCLE-TEST:' },
+        } : {}),
+      },
+      data: {
+        positionLiveLatitude: lat,
+        positionLiveLongitude: lng,
+      },
+    });
+
+    if (updated.count !== 1) {
+      res.status(404).json({ code: 'GPS_ACTIVE_COURSE_NOT_FOUND' });
+      return;
+    }
+
+    const course = await prisma.course.findUnique({
+      where: { id: req.params.id },
+      select: { userId: true, conducteurId: true, statut: true },
+    });
+
+    if (!course || course.conducteurId !== conducteur.id ||
+        !['ACCEPTEE', 'EN_COURS'].includes(course.statut)) {
+      res.status(409).json({ code: 'GPS_COURSE_NO_LONGER_ACTIVE' });
+      return;
+    }
+
+    const throttle = gpsHttpThrottle.get(throttleKey);
+    if (throttle) {
+      throttle.lastAcceptedAt = Date.now();
+    }
+
+    const event = {
+      courseId: req.params.id,
+      rideId: req.params.id,
+      driverId: conducteur.id,
+      lat,
+      lng,
+      timestamp: new Date().toISOString(),
+    };
+
+    getIO()
+      .to(`user-${course.userId}`)
+      .to(`course-${req.params.id}`)
+      .emit('driver_location', event);
+
+    res.status(200).json({ ok: true, courseId: req.params.id });
+  } catch (error) {
+    console.error('[HTTP/DRIVER-GPS]', error);
+    res.status(500).json({ code: 'GPS_UPDATE_FAILED' });
+  } finally {
+    const throttle = gpsHttpThrottle.get(throttleKey);
+    if (throttle) {
+      throttle.busy = false;
+      throttle.lastSeenAt = Date.now();
+    }
+  }
+});
 
 router.get('/:id', controller.getCourseById);
 router.post('/:id/rate', authorize('USER'), validate(rateCourseSchema), controller.rateCourse);

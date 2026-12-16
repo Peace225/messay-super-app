@@ -92,6 +92,12 @@ if (messayStaging) {
           /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(accepter|demarrer|terminer)$/i.test(req.path))
       );
 
+    // GPS HTTPS : uniquement pendant les campagnes STAGING autorisees.
+    const allowedStagingTricycleGpsHttp =
+      process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED === 'true' &&
+      req.method === 'POST' &&
+      /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/location$/i.test(req.path);
+
     const allowedStagingTricycleRead =
       process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED === 'true' &&
       req.method === 'GET' &&
@@ -114,6 +120,7 @@ if (messayStaging) {
 
     if (
       allowedStagingTricycleCourse ||
+      allowedStagingTricycleGpsHttp ||
       allowedStagingTricycleAvailability ||
       allowedStagingTricycleRead ||
       allowedDemoRoute ||

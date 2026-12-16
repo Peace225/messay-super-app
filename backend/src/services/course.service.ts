@@ -104,7 +104,7 @@ export class CourseService {
     const prix = calculateCoursePrice(distance, dureeEstimee, tarif);
     if (!Number.isFinite(prix) || prix < 0) throw new CourseError('Calcul du tarif invalide');
 
-    return prisma.course.create({
+    const insertCourse = (db: Pick<typeof prisma, 'course'>) => db.course.create({
       data: {
         userId,
         departLatitude: data.departLatitude,
@@ -120,6 +120,60 @@ export class CourseService {
         statut: 'EN_ATTENTE',
       },
       include: COURSE_INCLUDE,
+    });
+
+    // La production conserve exactement son comportement historique.
+    if (process.env.MESSAY_DEPLOY_ENV !== 'staging') {
+      return insertCourse(prisma);
+    }
+
+    const expectedPassenger =
+      process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
+
+    if (
+      process.env.MESSAY_STAGING_TRICYCLE_COURSES_ENABLED !== 'true' ||
+      !expectedPassenger ||
+      userId !== expectedPassenger ||
+      !data.departAdresse.startsWith(STAGING_TRICYCLE_MARKER)
+    ) {
+      throw new CourseError('Course TEST non autorisée', 403);
+    }
+
+    // Une seule transaction : verrou du passager, controle, creation.
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT 1 AS acquired
+        FROM (
+          SELECT pg_advisory_xact_lock(
+            hashtext(${userId}::text),
+            20261216
+          )
+        ) AS lock_guard
+      `;
+
+      const active = await tx.course.count({
+        where: {
+          userId,
+          departAdresse: {
+            startsWith: STAGING_TRICYCLE_MARKER,
+          },
+          statut: {
+            in: ['EN_ATTENTE', 'ACCEPTEE', 'EN_COURS'],
+          },
+        },
+      });
+
+      if (active !== 0) {
+        throw new CourseError(
+          'Une course TEST est déjà active',
+          409
+        );
+      }
+
+      return insertCourse(tx);
+    }, {
+      maxWait: 10000,
+      timeout: 20000,
     });
   }
 

@@ -73,6 +73,18 @@ if (messayStaging) {
 
     // Auth passager de test, désactivée par défaut.
     // Ne jamais ouvrir OTP ni inscription historique ici.
+    // STAGING : consultations tricycle uniquement.
+    // Aucun POST, PATCH, DELETE ni Socket.IO.
+    const allowedStagingTricycleRead =
+      process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED === 'true' &&
+      req.method === 'GET' &&
+      [
+        '/api/conducteurs/me/disponibilite',
+        '/api/courses',
+        '/api/courses/mine/conducteur',
+        '/api/courses/disponibles',
+      ].includes(req.path);
+
     const allowedStagingPassengerAuth =
       process.env.MESSAY_STAGING_PASSENGER_AUTH_ENABLED === 'true' &&
       (
@@ -84,6 +96,7 @@ if (messayStaging) {
       );
 
     if (
+      allowedStagingTricycleRead ||
       allowedDemoRoute ||
       allowedStagingPassengerAuth ||
       (req.path === '/health' &&

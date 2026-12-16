@@ -1,0 +1,84 @@
+name: MESSAY - AAB Google Play TEST
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/messay-billetterie-test-google-play-20261214
+    paths:
+      - .github/workflows/messay-google-test-aab.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build-aab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    defaults:
+      run:
+        working-directory: frontend/mobile-app
+
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_API_URL: https://messay-api-staging.onrender.com/api
+      EXPO_PUBLIC_MESSAY_TARGET_ENV: staging
+      CI: "1"
+
+    steps:
+      - name: Recuperer le code MESSAY
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Installer Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurer Expo EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Verifier les prerequis
+        run: |
+          test -n "$EXPO_TOKEN"
+          test -f eas.json
+          test -f google-services.json
+          test -f package-lock.json
+          echo "ENVIRONNEMENT=STAGING"
+
+      - name: Installer les dependances
+        run: npm ci
+
+      - name: Valider TypeScript
+        run: npx --no-install tsc --noEmit
+
+      - name: Generer le AAB signe
+        run: |
+          eas build \
+            --platform android \
+            --profile google-play-internal-staging \
+            --local \
+            --non-interactive \
+            --output "$GITHUB_WORKSPACE/MESSAY-GOOGLE-TESTEURS.aab"
+
+      - name: Verifier le AAB
+        run: |
+          test -s "$GITHUB_WORKSPACE/MESSAY-GOOGLE-TESTEURS.aab"
+          echo "AAB_GENERE=OK"
+
+      - name: Conserver le AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: MESSAY-GOOGLE-TESTEURS
+          path: MESSAY-GOOGLE-TESTEURS.aab
+          retention-days: 7
+          if-no-files-found: error

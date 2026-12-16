@@ -1,3 +1,4 @@
+import { isMessayStagingAccountAllowed } from '../config/messayStagingAccess';
 /**
  * MESSAY — AuthService avec OTP passager.
  * Dépend de src/services/sms.service.ts et de la table SQL
@@ -141,6 +142,13 @@ export class AuthService {
       throw new AuthError('Votre compte MESSAY est bloqué', 403);
     }
 
+    if (!isMessayStagingAccountAllowed(user.id)) {
+      throw new AuthError(
+        'Compte non autorise dans cet environnement',
+        403
+      );
+    }
+
     const tokens = createTokens(user);
     const saved = await UserRepository.update(user.id, {
       refreshToken: hashRefreshToken(tokens.refreshToken),
@@ -169,6 +177,13 @@ export class AuthService {
     const user = await UserRepository.findById(userId);
     if (!user) throw new AuthError('Session révoquée', 401);
     if (user.isBlocked) throw new AuthError('Votre compte MESSAY est bloqué', 403);
+
+    if (!isMessayStagingAccountAllowed(user.id)) {
+      throw new AuthError(
+        'Compte non autorise dans cet environnement',
+        403
+      );
+    }
 
     const tokens = createTokens(user);
     const rotated = await prisma.user.updateMany({

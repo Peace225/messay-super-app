@@ -61,7 +61,31 @@ const messayStaging =
 // Aucun compte, reservation ou paiement accessible publiquement.
 if (messayStaging) {
   app.use((req, res, next) => {
+    // Autoriser seulement les routes DEMO existantes.
+    // Leurs contrôles JWT, Neon et SQL restent obligatoires.
+    const allowedDemoRoute =
+      (req.method === 'POST' &&
+        (req.path === '/api/interurbain/mobile/demo/reservations' ||
+         req.path === '/api/interurbain/mobile/demo/billets')) ||
+      (req.method === 'GET' &&
+        (req.path === '/api/interurbain/mobile/demo/billets' ||
+         req.path === '/api/interurbain/mobile/demo/departs'));
+
+    // Auth passager de test, désactivée par défaut.
+    // Ne jamais ouvrir OTP ni inscription historique ici.
+    const allowedStagingPassengerAuth =
+      process.env.MESSAY_STAGING_PASSENGER_AUTH_ENABLED === 'true' &&
+      (
+        (req.method === 'POST' &&
+          (req.path === '/api/auth/login' ||
+           req.path === '/api/auth/refresh')) ||
+        (req.method === 'GET' &&
+          req.path === '/api/auth/me')
+      );
+
     if (
+      allowedDemoRoute ||
+      allowedStagingPassengerAuth ||
       (req.path === '/health' &&
        (req.method === 'GET' || req.method === 'HEAD')) ||
       (req.method === 'GET' &&
@@ -573,6 +597,12 @@ async function updateDriverRoom(
 // 10. AUTHENTIFICATION SOCKET.IO PAR JWT
 // ============================================================
 io.use(async (socket, next) => {
+  if (messayStaging) {
+    return next(
+      new Error('MESSAY_STAGING_SOCKET_DISABLED')
+    );
+  }
+
   try {
     const token: unknown = socket.handshake.auth?.token;
     if (
@@ -1059,7 +1089,13 @@ if (
 ) {
   throw new Error('PORT invalide');
 }
-httpServer.listen(PORT, '0.0.0.0', () => {
+const HOST =
+  process.env.MESSAY_DEPLOY_ENV === 'staging' &&
+  process.env.MESSAY_LOCAL_HTTP_TEST === 'true'
+    ? '127.0.0.1'
+    : '0.0.0.0';
+
+httpServer.listen(PORT, HOST, () => {
   if (
     process.env.NODE_ENV === 'production' &&
     process.env.MESSAY_DEPLOY_ENV !== 'staging'

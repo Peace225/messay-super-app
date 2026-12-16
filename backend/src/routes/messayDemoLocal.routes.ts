@@ -7,7 +7,7 @@ import { Router, type Request, type Response, type RequestHandler } from 'expres
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import { isMessayStagingNeon } from '../config/messayStaging.guard';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
 
 export const messayDemoLocalRouter = Router();
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -31,13 +31,222 @@ const localOnly: RequestHandler = (_req, res, next) => {
   if (!allowed()) { res.status(404).json({ code: 'NOT_FOUND' }); return; }
   next();
 };
+
+// Les ecritures distantes sont reservees aux passagers de test.
+const demoTestUserIds = (): Set<string> =>
+  new Set(
+    (process.env.MESSAY_DEMO_TEST_USER_IDS ?? '')
+      .split(',')
+      .map(id => id.trim().toLowerCase())
+      .filter(id => UUID.test(id))
+  );
+
+const remoteDemoAllowed = (req: Request): boolean =>
+  process.env.MESSAY_DEPLOY_ENV === 'staging' &&
+  process.env.RENDER === 'true' &&
+  process.env.MESSAY_LOCAL_HTTP_TEST !== 'true' &&
+  process.env.MESSAY_DEMO_REMOTE_TEST_ENABLED === 'true' &&
+  req.user?.role === 'USER' &&
+  typeof req.user?.id === 'string' &&
+  demoTestUserIds().has(req.user.id.toLowerCase());
+
+const demoWritesAllowed = (req: Request): boolean =>
+  allowed() &&
+  (
+    process.env.MESSAY_DEPLOY_ENV !== 'staging' ||
+    (
+      process.env.MESSAY_DEMO_WRITES_ENABLED === 'true' &&
+      (
+        (
+          process.env.RENDER !== 'true' &&
+          process.env.MESSAY_LOCAL_HTTP_TEST === 'true'
+        ) ||
+        remoteDemoAllowed(req)
+      )
+    )
+  );
+
+const demoWritesOnly: RequestHandler = (req, res, next) => {
+  if (!demoWritesAllowed(req)) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(503).json({
+      code: 'MESSAY_DEMO_WRITES_DISABLED',
+      message: 'Ecritures DEMO desactivees.'
+    });
+    return;
+  }
+  next();
+};
+
 const actorId = (req: Request): string | null =>
   typeof req.user?.id === 'string' && UUID.test(req.user.id) ? req.user.id : null;
 const bodyObject = (value: unknown): value is Record<string,unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+
+// Catalogue date DEMO : lecture seule, aucun paiement.
+messayDemoLocalRouter.get('/mobile/demo/departs', localOnly, authenticate, authorize('USER'),
+  async (req: Request, res: Response): Promise<void> => {
+    res.setHeader('Cache-Control', 'no-store');
+
+    const companyId = req.query.company_id;
+    const date = req.query.date;
+
+    if (
+      typeof companyId !== 'string' ||
+      !UUID.test(companyId) ||
+      typeof date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    ) {
+      res.status(400).json({
+        code: 'DEMO_RECHERCHE_INVALIDE'
+      });
+      return;
+    }
+
+    const parsed = new Date(`${date}T00:00:00Z`);
+
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== date
+    ) {
+      res.status(400).json({
+        code: 'DEMO_DATE_INVALIDE'
+      });
+      return;
+    }
+
+    try {
+      const rows = await prisma.$queryRaw<Array<{
+        affectation_id: string;
+        company_id: string;
+        gare_id: string;
+        destination_id: string;
+        horaire_id: string;
+        date_depart: string;
+        heure_depart: string;
+        ville_depart: string;
+        ville_arrivee: string;
+        gare_depart_nom: string;
+        gare_arrivee_id: string | null;
+        gare_arrivee_nom: string | null;
+        prix_fcfa: number;
+        duree: string | null;
+        capacite_snapshot: number;
+        places_disponibles: number;
+      }>>(Prisma.sql`
+        SELECT DISTINCT
+          a.id::text AS affectation_id,
+          a.company_id::text AS company_id,
+          a.gare_id::text AS gare_id,
+          a.destination_id::text AS destination_id,
+          a.horaire_id::text AS horaire_id,
+          a.date_depart::text AS date_depart,
+          to_char(h.heure_depart, 'HH24:MI') AS heure_depart,
+          g.ville AS ville_depart,
+          d.ville AS ville_arrivee,
+          g.nom AS gare_depart_nom,
+          ga.id::text AS gare_arrivee_id,
+          ga.nom AS gare_arrivee_nom,
+          d.prix::integer AS prix_fcfa,
+          d.duree,
+          a.capacite_snapshot::integer AS capacite_snapshot,
+          (
+            SELECT count(*)::integer
+            FROM generate_series(
+              1, a.capacite_snapshot
+            ) AS s(numero)
+            WHERE NOT EXISTS (
+              SELECT 1
+              FROM public.messay_bus_sieges_reservations r
+              WHERE r.affectation_id = a.id
+                AND r.siege_numero = s.numero
+                AND (
+                  r.statut = 'CONFIRMEE'
+                  OR (
+                    r.statut = 'EN_ATTENTE'
+                    AND r.expire_le > statement_timestamp()
+                  )
+                )
+            )
+          ) AS places_disponibles
+
+        FROM public.messay_bus_affectations a
+
+        JOIN public.companies c
+          ON c.id = a.company_id
+
+        JOIN public.gares g
+          ON g.id = a.gare_id
+          AND g.company_id = a.company_id
+
+        JOIN public.destinations d
+          ON d.id = a.destination_id
+          AND d.company_id = a.company_id
+          AND d.gare_depart_id = a.gare_id
+
+        JOIN public.horaires h
+          ON h.id = a.horaire_id
+          AND h.destination_id = a.destination_id
+
+        LEFT JOIN public.gares ga
+          ON ga.id = d.gare_arrivee_id
+          AND ga.company_id = a.company_id
+
+        JOIN public.messay_interurbain_departs_places_verifies cert
+          ON cert.affectation_id = a.id
+          AND cert.company_id = a.company_id
+          AND cert.gare_id = a.gare_id
+
+        WHERE a.company_id = ${companyId}::uuid
+          AND a.date_depart = ${date}::date
+          AND a.statut = 'PROGRAMME'
+          AND c.is_active IS TRUE
+          AND c.is_verified IS TRUE
+          AND d.publie IS TRUE
+          AND d.prix BETWEEN 0 AND 2500000
+          AND a.capacite_snapshot BETWEEN 1 AND 120
+          AND (
+            d.gare_arrivee_id IS NULL
+            OR ga.id IS NOT NULL
+          )
+          AND cert.reference_audit =
+            'MESSAY-DEMO-LOCAL-NON-PHYSIQUE-' || a.id::text
+          AND (a.date_depart + h.heure_depart) >
+            (statement_timestamp() AT TIME ZONE 'Africa/Abidjan')
+
+        ORDER BY date_depart, heure_depart, affectation_id
+        LIMIT 200
+      `);
+
+      res.status(200).json({
+        environnement: 'DEMO_LOCAL',
+        company_id: companyId,
+        date_recherche: date,
+        paiement_actif: false,
+        valable_pour_voyager: false,
+        departs: rows.map(row => ({
+          ...row,
+          demo: true,
+          reservable_demo:
+            demoWritesAllowed(req) &&
+            Number(row.places_disponibles) > 0,
+          disponibilite_indicative: true,
+          paiement_actif: false,
+          valable_pour_voyager: false,
+          mention: 'DEMONSTRATION - NON VALABLE POUR VOYAGER'
+        }))
+      });
+    } catch {
+      res.status(503).json({
+        code: 'DEMO_DEPARTS_INDISPONIBLES'
+      });
+    }
+  });
+
+
 // Réutilise l'unique RPC de places du Dashboard / mobile.
-messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate,
+messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate, authorize('USER'), demoWritesOnly,
   async (req: Request, res: Response): Promise<void> => {
     res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
     const actor = actorId(req);
@@ -85,10 +294,26 @@ messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate,
       if (checks.length !== 1 || checks[0]?.is_demo !== true) {
         res.status(409).json({code:'DEMO_DEPART_NON_AUTORISE'}); return;
       }
-      const rows = await prisma.$queryRaw<Array<{reservation_id:string;expire_le:Date;statut:string}>>(Prisma.sql`
-        SELECT * FROM public.messay_mobile_bloquer_place(
-          CAST(${affectationId} AS uuid),CAST(${actor} AS uuid),CAST(${requestId} AS uuid))
-      `);
+      const reservationQuery =
+        process.env.MESSAY_DEPLOY_ENV === 'staging'
+          ? Prisma.sql`
+              SELECT * FROM messay_demo.bloquer_place_test(
+                CAST(${affectationId} AS uuid),
+                CAST(${actor} AS uuid),
+                CAST(${requestId} AS uuid))
+            `
+          : Prisma.sql`
+              SELECT * FROM public.messay_mobile_bloquer_place(
+                CAST(${affectationId} AS uuid),
+                CAST(${actor} AS uuid),
+                CAST(${requestId} AS uuid))
+            `;
+
+      const rows = await prisma.$queryRaw<Array<{
+        reservation_id: string;
+        expire_le: Date;
+        statut: string;
+      }>>(reservationQuery);
       const r = rows[0];
       if (rows.length !== 1 || !r || !UUID.test(r.reservation_id) || r.statut !== 'EN_ATTENTE') {
         res.status(503).json({ code: 'DEMO_HOLD_INCOHERENT' }); return;
@@ -103,7 +328,7 @@ messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate,
 
 // Paiement fictif : AUCUN appel à un prestataire. Réservation et billet TEST
 // atomiques en PostgreSQL; aucune mutation des intentions LIVE et public.tickets.
-messayDemoLocalRouter.post('/mobile/demo/billets', localOnly, authenticate,
+messayDemoLocalRouter.post('/mobile/demo/billets', localOnly, authenticate, authorize('USER'), demoWritesOnly,
   async (req: Request, res: Response): Promise<void> => {
     res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
     const actor = actorId(req);
@@ -143,11 +368,20 @@ messayDemoLocalRouter.post('/mobile/demo/billets', localOnly, authenticate,
     }
   });
 
-messayDemoLocalRouter.get('/mobile/demo/billets', localOnly, authenticate,
+messayDemoLocalRouter.get('/mobile/demo/billets', localOnly, authenticate, authorize('USER'),
   async (req: Request, res: Response): Promise<void> => {
     res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
     const actor=actorId(req);
     if (!actor) { res.status(401).json({code:'DEMO_AUTH_REQUISE'}); return; }
+
+    if (
+      process.env.MESSAY_DEPLOY_ENV === 'staging' &&
+      process.env.MESSAY_LOCAL_HTTP_TEST !== 'true' &&
+      !remoteDemoAllowed(req)
+    ) {
+      res.status(403).json({code:'DEMO_TEST_USER_REQUIRED'});
+      return;
+    }
     try {
       const rows=await prisma.$queryRaw<Array<{
         id:string;company_id:string;affectation_id:string;statut:string;

@@ -1,3 +1,4 @@
+import { isMessayStagingAccountAllowed } from '../config/messayStagingAccess';
 import type { Request, Response, NextFunction } from 'express';
 import type { UserRole } from '@prisma/client';
 import { verifyAccessToken } from '../utils/jwt';
@@ -58,6 +59,13 @@ export const authenticate = async (
 
   if (user.isBlocked) {
     res.status(403).json({ error: 'Votre compte MESSAY est bloqué' });
+    return;
+  }
+
+  if (!isMessayStagingAccountAllowed(user.id)) {
+    res.status(403).json({
+      code: 'MESSAY_STAGING_ACCOUNT_DENIED'
+    });
     return;
   }
 

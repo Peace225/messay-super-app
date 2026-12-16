@@ -22,6 +22,8 @@ export interface Course {
   id: string;
   userId: string;
   conducteurId: string | null;
+  positionLiveLatitude?: number | null;
+  positionLiveLongitude?: number | null;
   departLatitude: number;
   departLongitude: number;
   departAdresse: string;

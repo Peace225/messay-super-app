@@ -202,6 +202,48 @@ export default function CoursesHistoriqueScreen() {
             </View>
           )}
         </View>
+
+        {(course.statut === 'ACCEPTEE' ||
+          course.statut === 'EN_COURS') &&
+          Boolean(course.conducteurId) && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Suivre mon tricycle"
+              onPress={() =>
+                router.push({
+                  pathname: '/suivi-tricycle/[id]',
+                  params: { id: course.id },
+                })
+              }
+              style={{
+                marginTop: 14,
+                marginHorizontal: 16,
+                marginBottom: 16,
+                paddingVertical: 14,
+                borderRadius: 12,
+                backgroundColor: '#E95320',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 10,
+              }}
+            >
+              <Ionicons
+                name="navigate"
+                size={18}
+                color="#FFFFFF"
+              />
+              <Text
+                style={{
+                  color: '#FFFFFF',
+                  fontSize: 15,
+                  fontWeight: '700',
+                }}
+              >
+                Suivre mon tricycle
+              </Text>
+            </TouchableOpacity>
+          )}
       </View>
     );
   };

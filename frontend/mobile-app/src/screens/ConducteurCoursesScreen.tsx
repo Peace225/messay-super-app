@@ -15,7 +15,8 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { io } from 'socket.io-client';
+import { io, type Socket } from 'socket.io-client';
+import * as Location from 'expo-location';
 import { useAuthStore } from '../store/authStore';
 import api from '../services/api';
 import { courseService } from '../services/courseService';
@@ -86,6 +87,7 @@ export default function ConducteurCoursesScreen() {
   const mountedRef = useRef(false);
   const requestIdRef = useRef(0);
   const actionInFlightRef = useRef(false);
+  const gpsSocketRef = useRef<Socket | null>(null);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -94,6 +96,10 @@ export default function ConducteurCoursesScreen() {
     c => !!c.conducteurId && (c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS'),
   );
   const isOnline = disponibilite?.isOnline === true && disponibilite.isVerified && !isBusy;
+  const gpsActiveCourseId = courses.find(c =>
+    !!c.conducteurId &&
+    (c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS')
+  )?.id ?? null;
 
   // Le backend est la source de vérité. La liste radar et l'historique ne sont pas la même API.
   const loadDashboard = useCallback(async (pullToRefresh = false): Promise<void> => {
@@ -175,6 +181,7 @@ export default function ConducteurCoursesScreen() {
       auth: { token: accessToken },
       reconnection: true,
     });
+    gpsSocketRef.current = socket;
     const refresh = () => { void loadDashboard(); };
 
     // Ne jamais insérer directement un événement Socket.IO dans la liste des courses :
@@ -186,8 +193,51 @@ export default function ConducteurCoursesScreen() {
     socket.on('status-changed', refresh);
     socket.on('course_finished', refresh);
     socket.on('course_accepted', refresh);
-    return () => { socket.removeAllListeners(); socket.disconnect(); };
+    return () => {
+      if (gpsSocketRef.current === socket) gpsSocketRef.current = null;
+      socket.removeAllListeners();
+      socket.disconnect();
+    };
   }, [isDriver, accessToken, loadDashboard]);
+
+  // GPS réel en AVANT-PLAN uniquement. Arrêt automatique hors course.
+  useEffect(() => {
+    if (!isDriver || !accessToken || !gpsActiveCourseId) return;
+    let alive = true;
+    let subscription: Location.LocationSubscription | null = null;
+    const start = async (): Promise<void> => {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!alive) return;
+      if (permission.status !== 'granted') {
+        Alert.alert('Position nécessaire',
+          'Autorise la localisation pour partager la position pendant la course.');
+        return;
+      }
+      const watcher = await Location.watchPositionAsync({
+        accuracy: Location.Accuracy.High,
+        timeInterval: 3000,
+        distanceInterval: 5,
+      }, ({ coords }) => {
+        if (!alive || (coords.accuracy !== null && coords.accuracy > 100)) return;
+        const socket = gpsSocketRef.current;
+        if (!socket?.connected) return;
+        socket.emit('driver_location', {
+          courseId: gpsActiveCourseId,
+          lat: coords.latitude,
+          lng: coords.longitude,
+        });
+      });
+      if (!alive) watcher.remove();
+      else subscription = watcher;
+    };
+    void start().catch(err => {
+      if (alive) console.warn('[MESSAY/GPS]', String(err));
+    });
+    return () => {
+      alive = false;
+      subscription?.remove();
+    };
+  }, [isDriver, accessToken, gpsActiveCourseId]);
 
   const onRefresh = useCallback(() => {
     void loadDashboard(true);

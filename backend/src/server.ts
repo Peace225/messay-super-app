@@ -629,10 +629,11 @@ async function updateDriverRoom(
 // 10. AUTHENTIFICATION SOCKET.IO PAR JWT
 // ============================================================
 io.use(async (socket, next) => {
-  if (messayStaging) {
-    return next(
-      new Error('MESSAY_STAGING_SOCKET_DISABLED')
-    );
+  if (
+    messayStaging &&
+    process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED !== 'true'
+  ) {
+    return next(new Error('MESSAY_STAGING_SOCKET_DISABLED'));
   }
 
   try {
@@ -668,6 +669,19 @@ io.use(async (socket, next) => {
         new Error('Utilisateur non autorisé')
       );
     }
+    if (messayStaging) {
+      const passenger = process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
+      const driver = process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
+      if (
+        !passenger || !driver || passenger === driver ||
+        !(
+          (user.id === passenger && user.role === 'USER') ||
+          (user.id === driver && user.role === 'CONDUCTEUR')
+        )
+      ) {
+        return next(new Error('MESSAY_STAGING_SOCKET_FORBIDDEN'));
+      }
+    }
     const expiresAt =
       (payload as { exp?: unknown }).exp;
     socket.data.userId = user.id;
@@ -687,6 +701,42 @@ io.use(async (socket, next) => {
 // 11. CONNEXION SOCKET.IO
 // ============================================================
 io.on('connection', (socket: Socket) => {
+  // MESSAY_STAGING_GPS_SOCKET_EVENT_GUARD
+  // Restreint les événements entrants aux besoins du test GPS.
+  // Aucun changement de comportement en Production.
+  if (messayStaging) {
+    const passengerEvents = new Set([
+      'join-course',
+      'leave-course',
+    ]);
+
+    const driverEvents = new Set([
+      'join-course',
+      'leave-course',
+      'driver_location',
+      'driver-auth',
+      'driver:availability:refresh',
+    ]);
+
+    socket.use((packet, next) => {
+      const event = packet[0];
+      const allowed = socket.data.role === 'CONDUCTEUR'
+        ? driverEvents
+        : passengerEvents;
+
+      if (
+        typeof event !== 'string' ||
+        !allowed.has(event)
+      ) {
+        return next(
+          new Error('MESSAY_STAGING_SOCKET_EVENT_FORBIDDEN')
+        );
+      }
+
+      next();
+    });
+  }
+
   const identity = identityOf(socket);
   // Salon privé de l'utilisateur connecté
   socket.join(`user-${identity.userId}`);
@@ -776,6 +826,8 @@ io.on('connection', (socket: Socket) => {
           where: { id: courseId },
           select: {
             userId: true,
+            departAdresse: true,
+            statut: true,
             conducteur: {
               select: {
                 userId: true,
@@ -783,7 +835,14 @@ io.on('connection', (socket: Socket) => {
             },
           },
         });
-        if (!course) {
+        if (
+          !course ||
+          (messayStaging && (
+            course.userId !== process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID ||
+            !course.departAdresse.startsWith('MESSAY-STAGING-TRICYCLE-TEST:') ||
+            !['ACCEPTEE', 'EN_COURS'].includes(course.statut)
+          ))
+        ) {
           return;
         }
         const ownsCourse =
@@ -822,6 +881,10 @@ io.on('connection', (socket: Socket) => {
   let gpsUpdateInFlight = false;
   socket.on('driver_location', async (payload: unknown) => {
     if (identity.role !== 'CONDUCTEUR' || gpsUpdateInFlight) return;
+    if (messayStaging && (
+      process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED !== 'true' ||
+      identity.userId !== process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID
+    )) return;
     if (!payload || typeof payload !== 'object') return;
     const data = payload as Record<string, unknown>;
     const courseId = parseCourseId(data);
@@ -860,6 +923,10 @@ io.on('connection', (socket: Socket) => {
           id: courseId,
           conducteurId: conducteur.id,
           statut: { in: ['ACCEPTEE', 'EN_COURS'] },
+          ...(messayStaging ? {
+            userId: process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID,
+            departAdresse: { startsWith: 'MESSAY-STAGING-TRICYCLE-TEST:' },
+          } : {}),
         },
         data: {
           positionLiveLatitude: lat,

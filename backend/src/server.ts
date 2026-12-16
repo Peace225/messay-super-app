@@ -62,8 +62,11 @@ const messayStaging =
 if (messayStaging) {
   app.use((req, res, next) => {
     if (
-      req.path === '/health' &&
-      (req.method === 'GET' || req.method === 'HEAD')
+      (req.path === '/health' &&
+       (req.method === 'GET' || req.method === 'HEAD')) ||
+      (req.method === 'GET' &&
+       (req.path === '/api/interurbain/catalogue' ||
+        req.path === '/api/interurbain/compagnies'))
     ) {
       next();
       return;
@@ -475,7 +478,10 @@ if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
 // Catalogue commun, en lecture seule, pour le mobile et les dashboards.
 // Consultation read-only des billets QR authentifies (OFF par defaut).
 app.use('/api/interurbain/billets', creerRouterBilletQrPassager(prisma));
-if (messayLocalWithoutCloud || messayStaging) {
+if (messayStaging) {
+  const { interurbainCatalogueNeonStagingRouter } = require('./routes/interurbainCatalogueNeonStaging.routes');
+  app.use('/api/interurbain', interurbainCatalogueNeonStagingRouter);
+} else if (messayLocalWithoutCloud) {
   app.use('/api/interurbain/catalogue', (_req: Request, res: Response) => {
     res.status(503).json({ code: 'CATALOGUE_CLOUD_DESACTIVE_EN_LOCAL',
       message: 'Catalogue Supabase Cloud indisponible en mode Docker local.' });

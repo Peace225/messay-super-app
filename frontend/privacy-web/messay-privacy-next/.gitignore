@@ -1,0 +1,14 @@
+node_modules
+.next
+.vercel
+.env*
+!.env.example
+
+# Sauvegardes locales
+*.backup*
+*.bak
+*.tsbuildinfo
+AGENTS.md
+
+# Fichiers temporaires
+.DS_Store

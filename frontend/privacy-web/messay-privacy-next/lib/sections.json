@@ -1,0 +1,57 @@
+[
+  {
+    "id": "responsable",
+    "title": "1. Responsable du traitement",
+    "html": "<p>MESSAY est un service de mobilité comprenant la réservation de trajets interurbains auprès de compagnies partenaires et des courses de tricycle.</p><p>La société identifiée dans le registre du commerce comme exploitante de MESSAY est <strong>MESSAY SARLU</strong>, société à responsabilité limitée unipersonnelle de droit ivoirien.</p><p><strong>Siège :</strong> Abidjan, Songon Dagbé, Carrefour Jacqueville, lot 557, îlot 72, Côte d’Ivoire. Adresse postale : 03 BP 783 Abidjan 03.</p><p><strong>RCCM :</strong> CI-DAB-01-2026-B13-00204. <strong>Capital social :</strong> 5 000 000 FCFA.</p><p><strong>Contact :</strong> <a href=\"mailto:messayci@gmail.com\">messayci@gmail.com</a> — <a href=\"tel:+2250575541633\">+225 05 75 54 16 33</a>.</p>"
+  },
+  {
+    "id": "donnees",
+    "title": "2. Catégories de données concernées",
+    "html": "<p>Selon les fonctionnalités utilisées, le service peut traiter :</p><ul><li>Informations de compte : nom, téléphone, identifiants de connexion et rôle utilisateur.</li><li>Informations de réservation ou de course : trajet demandé, points de départ et d'arrivée, statut, historique et données nécessaires aux billets.</li><li>Données de localisation : position liée à la demande de trajet ou au suivi d'une course active, selon les autorisations accordées.</li><li>Informations de transaction : références et état du paiement, lorsqu'un paiement est proposé. Les données de carte éventuellement gérées par un prestataire de paiement relèvent aussi de sa politique.</li><li>Données techniques nécessaires au fonctionnement et à la sécurité du service : informations de connexion, diagnostics, jetons de notification et événements techniques, selon la configuration activée.</li></ul>"
+  },
+  {
+    "id": "utilisation",
+    "title": "3. Pourquoi ces données sont utilisées",
+    "html": "<p>Les traitements peuvent notamment servir à gérer les comptes et authentifier les utilisateurs, proposer les trajets, gérer les réservations et billets, affecter les courses aux conducteurs, transmettre les informations nécessaires aux compagnies de transport, informer les utilisateurs de l'évolution d'un trajet et prévenir les usages abusifs.</p><p>Les données relatives à un paiement servent à confirmer, suivre ou rapprocher une transaction lorsque cette fonctionnalité est activée.</p>"
+  },
+  {
+    "id": "localisation",
+    "title": "4. Localisation et suivi en arrière-plan",
+    "html": "<p>MESSAY utilise la localisation pour les fonctions nécessitant un emplacement, notamment l’identification des points de départ et d’arrivée et le suivi d’une course de tricycle.</p><p>Pour le <strong>conducteur de tricycle</strong>, pendant une course acceptée ou en cours, l’application Android peut demander une autorisation de localisation et activer un service de suivi en arrière-plan. L’objectif est de transmettre la position du conducteur au passager concerné, même lorsque l’écran du conducteur est verrouillé ou que l’application n’est pas au premier plan.</p><p>Le système est conçu pour cesser ce suivi à la fin de la course ou lors de la déconnexion. Le conducteur peut modifier les autorisations depuis les réglages de son téléphone, ce qui peut limiter la fonctionnalité.</p><p>La géolocalisation n’est pas destinée à être partagée publiquement sur le portail juridique. </p>"
+  },
+  {
+    "id": "partage",
+    "title": "5. Destinataires et prestataires",
+    "html": "<p>Dans la mesure nécessaire au service demandé, des informations de trajet peuvent être communiquées au conducteur chargé d’une course, à la compagnie assurant un trajet interurbain et au passager concerné par son trajet.</p><p>L’architecture technique du projet MESSAY comprend notamment des services associés à <strong>Render</strong> (API), <strong>Supabase ou Neon</strong> selon l’environnement (données), <strong>Expo et Firebase</strong> (notifications), <strong>Google Maps</strong> (cartographie) et une intégration <strong>GeniusPay</strong> pour les paiements interurbains lorsqu’ils sont activés. Ces mentions décrivent les technologies identifiées dans le projet, et ne signifient pas que chacune traite les données de tous les utilisateurs à chaque instant.</p><p>Les prestataires intervenant dans le service reçoivent ou traitent les seules catégories de données nécessaires à leurs missions, selon les fonctionnalités utilisées et la configuration effective de MESSAY. Leurs propres politiques de confidentialité peuvent également s’appliquer. Pour obtenir des précisions sur les destinataires, les lieux d’hébergement ou les transferts de données, contactez MESSAY SARLU. Pour toute question sur un destinataire précis : <a href=\"mailto:messayci@gmail.com\">messayci@gmail.com</a>.</p>"
+  },
+  {
+    "id": "securite",
+    "title": "6. Protection des données",
+    "html": "<p>Des mesures techniques et organisationnelles adaptées doivent protéger l'accès aux comptes, aux courses et aux informations de paiement. Les permissions et les accès aux données doivent être limités aux personnes et services qui en ont besoin. Aucun système informatique ne garantit toutefois un risque nul.</p>"
+  },
+  {
+    "id": "conservation",
+    "title": "7. Durées de conservation",
+    "html": "<p>MESSAY conserve les données de compte pendant leur utilisation et, lorsque cela est nécessaire, pour la sécurité du service et la gestion des réclamations. Les données relatives aux trajets, réservations et transactions peuvent devoir être conservées plus longtemps pour les obligations comptables, les contestations et les obligations légales applicables.</p><p>Les durées ne sont pas identiques pour toutes les catégories de données. Elles dépendent notamment de la finalité, du statut de la réservation, des obligations légales et des procédures de suppression effectivement mises en œuvre. Les informations de compte sont en principe conservées tant que le compte reste actif, sous réserve des périodes de conservation nécessaires après sa fermeture. Les informations de réservation et de transaction peuvent être conservées pendant les délais requis par les obligations légales, comptables ou la gestion des réclamations. Les données de localisation utilisées pour le suivi d’une course ne doivent pas être conservées plus longtemps que nécessaire à ce suivi, à la sécurité et à la gestion des contestations. La durée réelle dépend de la catégorie de données et du système utilisé.</p><p>Pour demander les informations de conservation propres à un compte, écrire à <a href=\"mailto:messayci@gmail.com\">messayci@gmail.com</a>.</p>"
+  },
+  {
+    "id": "droits",
+    "title": "8. Accès, rectification et suppression",
+    "html": "<p>Dans les conditions prévues par les textes applicables, toute personne concernée peut demander l’accès à ses données, leur rectification ou leur suppression, et faire valoir les autres droits reconnus par la réglementation.</p><p>Pour exercer ces droits, contactez <a href=\"mailto:messayci@gmail.com\">messayci@gmail.com</a> ou le <a href=\"tel:+2250575541633\">+225 05 75 54 16 33</a>. Indiquez le type de demande et un moyen de retrouver le compte. <strong>N’envoyez jamais votre mot de passe ou un numéro complet de carte bancaire.</strong> Une vérification proportionnée de l’identité pourra être nécessaire.</p><p>Pour fermer votre compte et demander l’effacement des données associées, consultez la <a href=\"/legal/suppression-compte\">procédure de suppression de compte MESSAY</a>. L’effacement peut être limité par des obligations légales de conservation.</p>"
+  },
+  {
+    "id": "mineurs",
+    "title": "9. Utilisation par les mineurs",
+    "html": "<p>MESSAY propose des services de transport et de réservation. Un utilisateur mineur doit être accompagné ou autorisé conformément à la réglementation applicable et aux conditions des transporteurs concernés, lorsqu’une telle autorisation est requise.</p>"
+  },
+  {
+    "id": "modifications",
+    "title": "10. Évolution de cette politique",
+    "html": "<p>Cette politique pourra être mise à jour lorsque les fonctionnalités, les prestataires ou les obligations applicables évoluent. La date indiquée en haut de cette page sera alors actualisée.</p>"
+  },
+  {
+    "id": "contact",
+    "title": "11. Nous contacter",
+    "html": "<p>Pour toute question sur vos données personnelles ou pour exercer vos droits, contactez :</p><p><strong>MESSAY SARLU</strong><br/>E-mail : <a href=\"mailto:messayci@gmail.com\">messayci@gmail.com</a><br/>Téléphone : <a href=\"tel:+2250575541633\">+225 05 75 54 16 33</a><br/>Siège : Abidjan, Songon Dagbé, Carrefour Jacqueville, lot 557, îlot 72, Côte d’Ivoire.</p><p>Les demandes de suppression peuvent être engagées via <a href=\"/legal/suppression-compte\">la page dédiée</a>.</p>"
+  }
+]

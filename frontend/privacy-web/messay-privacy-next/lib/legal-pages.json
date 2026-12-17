@@ -1,0 +1,238 @@
+{
+  "cgu": {
+    "title": "Conditions générales d’utilisation",
+    "intro": "Conditions d’accès et d’utilisation des services MESSAY — Dernière mise à jour : 17 décembre 2026.",
+    "sections": [
+      [
+        "Objet",
+        "MESSAY est une plateforme numérique de mise en relation et de gestion de services de mobilité exploitée par MESSAY SARLU. Elle propose notamment la recherche et la réservation de trajets interurbains auprès de compagnies partenaires ainsi que des demandes de courses de tricycle. La disponibilité des prestations dépend de la zone géographique et des fonctionnalités effectivement ouvertes."
+      ],
+      [
+        "Création et sécurité du compte",
+        "L’utilisateur s’engage à fournir des informations exactes et à préserver la confidentialité de ses identifiants. Certaines fonctionnalités peuvent nécessiter une authentification ou une vérification complémentaire. En cas de fraude, d’usurpation d’identité ou de violation des présentes conditions, MESSAY SARLU peut prendre des mesures proportionnées, notamment suspendre l’accès à un compte, dans les limites de la réglementation applicable."
+      ],
+      [
+        "Transport interurbain",
+        "Le voyageur sélectionne un départ et renseigne les informations nécessaires à la réservation et, lorsqu’il est disponible, à l’émission d’un billet. Les trajets, horaires, disponibilités et conditions particulières sont définis par la compagnie partenaire concernée. Lorsqu’un numéro de siège est applicable, il est attribué par cette compagnie depuis son espace de gestion après confirmation effective du paiement. Avant cette attribution, l’interface peut afficher « siège en attente d’attribution ». Une demande de réservation ou une tentative de paiement ne suffit pas à établir qu’un billet est payé et valide."
+      ],
+      [
+        "Courses de tricycle",
+        "Le service de tricycle peut permettre la demande, l’acceptation, le suivi et la clôture d’une course selon les zones desservies et la disponibilité des conducteurs. Lorsque les autorisations nécessaires sont accordées, la position du conducteur peut être utilisée pendant une course active, y compris en arrière-plan sur Android, afin de permettre son suivi par le passager concerné. Les finalités, les permissions et les droits relatifs à la géolocalisation sont précisés dans la Politique de confidentialité."
+      ],
+      [
+        "Prix, paiements et documents",
+        "Les tarifs et frais applicables à une prestation sont présentés avant la validation de la commande, lorsque cette fonctionnalité est ouverte. La confirmation d’un paiement ou la délivrance d’un titre de transport dépend de la validation effective de la transaction et des systèmes concernés. Une tentative de paiement, une capture d’écran ou un simple retour de l’interface ne constitue pas, à elle seule, une preuve de règlement. Les informations complémentaires figurent dans les documents « Paiements et reversements » et « Politique de remboursement »."
+      ],
+      [
+        "Annulations, remboursements et litiges",
+        "Les conditions d’annulation, de modification, de remboursement et de prise en charge des bagages dépendent de la prestation concernée, des conditions communiquées avant la commande, des règles de la compagnie partenaire concernée et des dispositions légales impératives. La Politique de remboursement présente les modalités générales de demande. En cas de difficulté relative à une réservation, une course ou une transaction, l’utilisateur peut contacter MESSAY SARLU à messayci@gmail.com ou au +225 05 75 54 16 33, en précisant la référence et les circonstances de sa demande, sans communiquer de mot de passe ni de données bancaires complètes. La procédure de réclamation est également présentée dans le Règlement des litiges."
+      ],
+      [
+        "Disponibilité, sécurité et responsabilité",
+        "MESSAY SARLU met en œuvre des moyens raisonnables pour assurer l’accès à la plateforme, sans pouvoir garantir une disponibilité ininterrompue ou l’absence de toute erreur technique. Les utilisateurs doivent adopter un comportement prudent et respectueux, respecter les lois applicables et suivre les consignes de sécurité des professionnels du transport. Les transporteurs et conducteurs restent tenus de leurs obligations propres liées à l’exécution matérielle des prestations. La responsabilité de MESSAY SARLU s’apprécie conformément aux dispositions légales applicables, sans exclure les droits impératifs des consommateurs."
+      ],
+      [
+        "Contacts, protection des données et modifications",
+        "L’éditeur du service est MESSAY SARLU, société à responsabilité limitée unipersonnelle au capital de 5 000 000 FCFA, immatriculée au RCCM sous le numéro CI-DAB-01-2026-B13-00204, située à Abidjan, Songon Dagbé, Carrefour Jacqueville, lot 557, îlot 72, Côte d’Ivoire (03 BP 783 Abidjan 03). Contact : messayci@gmail.com ; +225 05 75 54 16 33. Les modalités de traitement des données personnelles et de suppression de compte sont décrites dans les pages « Politique de confidentialité » et « Suppression de compte et des données ». MESSAY SARLU peut adapter les présentes conditions à l’évolution de ses services ou des obligations légales, en informant les utilisateurs lorsque la réglementation l’exige. Dernière mise à jour du document : 17 décembre 2026. Les conditions s’appliquent dès leur publication officielle par MESSAY SARLU."
+      ]
+    ]
+  },
+  "mentions-legales": {
+    "title": "Mentions légales",
+    "intro": "Informations sur l’éditeur MESSAY SARLU, ses coordonnées et les services proposés — Mise à jour : 17 décembre 2026.",
+    "sections": [
+      [
+        "Éditeur du service",
+        "Le service MESSAY est édité par MESSAY SARLU, société à responsabilité limitée unipersonnelle (SARLU) de droit ivoirien, au capital social de 5 000 000 FCFA. Elle est immatriculée au Registre du commerce et du crédit mobilier (RCCM) sous le numéro CI-DAB-01-2026-B13-00204, auprès du greffe du Tribunal de première instance de Dabou."
+      ],
+      [
+        "Siège social et adresse postale",
+        "Siège social : Abidjan, Songon Dagbé, Carrefour Jacqueville, lot 557, îlot 72, Côte d’Ivoire. Adresse postale : 03 BP 783 Abidjan 03."
+      ],
+      [
+        "Gérance",
+        "La société MESSAY SARLU est représentée par son gérant, SYLLA DAOUDA, conformément aux informations figurant au RCCM communiqué."
+      ],
+      [
+        "Activités du service",
+        "MESSAY est une plateforme numérique dédiée notamment à la recherche et à la réservation de trajets interurbains auprès de compagnies partenaires et à la mise en relation pour des courses de tricycle. Les services effectivement accessibles dépendent des zones desservies et des fonctionnalités mises en service. Les prestations matérielles de transport sont assurées par les opérateurs ou conducteurs concernés, selon leur rôle et les conditions applicables."
+      ],
+      [
+        "Coordonnées et réclamations",
+        "Pour contacter MESSAY SARLU concernant le service, une réservation, une réclamation, la protection des données personnelles ou la suppression d’un compte : messayci@gmail.com. Téléphone : +225 05 75 54 16 33. Pour toute demande relative à un compte, ne transmettez jamais votre mot de passe ni vos données bancaires complètes."
+      ],
+      [
+        "Infrastructure et services tiers",
+        "Le fonctionnement technique de MESSAY peut mobiliser des services externes, notamment Render pour l’hébergement applicatif, Supabase et Neon pour certaines bases de données, Expo et Firebase pour les notifications mobiles, Google Maps pour les fonctions cartographiques et GeniusPay pour les fonctions de paiement lorsqu’elles sont activées. La présence d’un service dans l’architecture technique ne signifie pas que toutes ses fonctionnalités sont actives pour chaque utilisateur ou environnement. Les catégories de données et finalités correspondantes sont présentées dans la Politique de confidentialité."
+      ],
+      [
+        "Propriété intellectuelle",
+        "Les textes, visuels, marques, interfaces et éléments logiciels accessibles dans le cadre du service sont protégés, le cas échéant, par les droits de propriété intellectuelle de leurs titulaires respectifs. Leur reproduction ou réutilisation non autorisée peut être soumise aux restrictions prévues par les textes applicables. La présente mention ne préjuge pas de la propriété des logiciels, des marques ou des contenus détenus par des partenaires ou des tiers."
+      ],
+      [
+        "Conditions applicables et données personnelles",
+        "L’utilisation du service est régie par les Conditions générales d’utilisation et, selon la prestation choisie, par les règles communiquées par le transporteur partenaire. Les traitements de données personnelles sont expliqués dans la Politique de confidentialité. Les demandes de suppression de compte peuvent être adressées à messayci@gmail.com selon la procédure indiquée dans la rubrique « Suppression de compte et des données ». Dernière mise à jour de cette page : 17 décembre 2026."
+      ]
+    ]
+  },
+  "cookies": {
+    "title": "Politique des cookies",
+    "intro": "Informations sur les cookies et technologies similaires susceptibles d’être utilisés sur le portail juridique MESSAY — Mise à jour : 17 décembre 2026.",
+    "sections": [
+      [
+        "Champ d’application",
+        "La présente politique explique l’utilisation des cookies et technologies similaires sur le portail juridique et les pages web de MESSAY SARLU. Les autorisations de géolocalisation et les données enregistrées localement par l’application mobile Android ne sont pas des cookies de navigateur ; elles sont décrites dans notre Politique de confidentialité."
+      ],
+      [
+        "Cookies et stockage nécessaires",
+        "Un cookie est un petit fichier enregistré par un site dans le navigateur. Certains sites utilisent aussi le stockage local pour assurer des fonctions demandées par l’utilisateur. Le portail juridique MESSAY est conçu comme un site d’information accessible sans compte et sans connexion obligatoire. Selon l’environnement technique, des mécanismes strictement nécessaires à la sécurité, à l’acheminement des requêtes ou au fonctionnement du site peuvent être utilisés. Leur présence exacte doit être appréciée sur le site effectivement mis en ligne."
+      ],
+      [
+        "Mesure d’audience et publicité",
+        "Le portail juridique MESSAY n’intègre pas, dans sa version Next.js actuellement préparée, de fonctionnalité de mesure d’audience ni de régie publicitaire volontairement ajoutée. Cette indication concerne le portail juridique, et non les autres produits ou sites qui pourraient être exploités sous la marque MESSAY. Si des services de mesure d’audience, des contenus tiers ou des traceurs publicitaires sont ajoutés ultérieurement, cette politique précisera leurs finalités, leurs fournisseurs et les modalités de choix offertes aux visiteurs."
+      ],
+      [
+        "Gérer les cookies",
+        "Vous pouvez consulter et effacer les cookies et les données de site dans les réglages de votre navigateur, ou limiter leur enregistrement selon les possibilités offertes par celui-ci. Le blocage de technologies strictement nécessaires peut affecter certaines fonctionnalités du site. Si MESSAY active des traceurs non nécessaires soumis au consentement, ils ne devront être déposés qu’après mise en place d’un mécanisme de choix conforme aux règles applicables."
+      ],
+      [
+        "Informations et contact",
+        "Pour toute question concernant les cookies et les données personnelles du portail, contactez MESSAY SARLU à messayci@gmail.com ou au +225 05 75 54 16 33. Vous pouvez également consulter la Politique de confidentialité à l’adresse /legal/confidentialite. Dernière mise à jour : 17 décembre 2026."
+      ]
+    ]
+  },
+  "litiges": {
+    "title": "Règlement des litiges",
+    "intro": "Comment déposer une réclamation et connaître les recours possibles auprès de MESSAY SARLU.",
+    "sections": [
+      [
+        "Champ d’application",
+        "Le présent règlement explique comment adresser une réclamation concernant l’utilisation des services MESSAY : réservation ou billet interurbain, course de tricycle, paiement, demande de remboursement ou comportement constaté pendant une prestation. Une réclamation n’implique pas automatiquement un droit à remboursement ; celui-ci dépend de la situation, des conditions applicables et des droits prévus par la loi."
+      ],
+      [
+        "Déposer une réclamation",
+        "Contactez le service client de MESSAY SARLU par courriel à messayci@gmail.com ou par téléphone au +225 05 75 54 16 33. Décrivez les faits, la date, le type de service, la référence de réservation ou de course si elle existe, ainsi que la solution demandée. Vous pouvez joindre les justificatifs utiles. N’envoyez jamais de mot de passe, de code de vérification ni de numéro complet de carte bancaire."
+      ],
+      [
+        "Examen de la demande",
+        "MESSAY SARLU examine la réclamation à partir des renseignements fournis et peut demander des précisions nécessaires à son traitement. Selon la nature du différend, la compagnie de transport, le conducteur ou le prestataire de paiement concerné peut être sollicité pour vérifier les faits. Une réponse ou une orientation est communiquée par le canal de contact disponible. Les délais dépendent de la complexité du dossier et des éventuelles obligations légales applicables ; aucun délai contractuel fixe n’est annoncé ici."
+      ],
+      [
+        "Remboursements et différends liés au transport",
+        "Les demandes de remboursement sont appréciées au regard des conditions de la prestation et de la Politique de remboursement, sans préjudice des droits impératifs des utilisateurs. L’exécution matérielle du trajet relève des obligations propres du transporteur ou du conducteur concerné. MESSAY SARLU peut faciliter la transmission d’une réclamation, sans se substituer automatiquement à chaque partie dans ses obligations légales ou contractuelles."
+      ],
+      [
+        "Résolution amiable et recours",
+        "En cas de désaccord persistant, les parties peuvent rechercher une solution amiable. L’utilisateur conserve la possibilité de saisir les autorités compétentes ou les juridictions légalement compétentes en Côte d’Ivoire, selon les règles applicables au litige. Le présent règlement ne prive personne d’un droit de recours prévu par la loi."
+      ],
+      [
+        "Éditeur et contact",
+        "MESSAY SARLU, société à responsabilité limitée unipersonnelle au capital de 5 000 000 FCFA, immatriculée au RCCM CI-DAB-01-2026-B13-00204. Siège : Abidjan, Songon Dagbé, Carrefour Jacqueville, lot 557, îlot 72, Côte d’Ivoire (03 BP 783 Abidjan 03). Courriel : messayci@gmail.com. Téléphone : +225 05 75 54 16 33. Dernière mise à jour de la page : 17 décembre 2026."
+      ]
+    ]
+  },
+  "commercialisation": {
+    "title": "Politique de commercialisation",
+    "intro": "Règles de présentation, de tarification et de mise en vente des services de transport partenaires — Dernière mise à jour : 17 décembre 2026.",
+    "sections": [
+      [
+        "Offres",
+        "La plateforme MESSAY propose la mise en relation pour des trajets interurbains assurés par des compagnies partenaires ainsi que pour des courses de tricycle. La disponibilité commerciale effective d’une offre dépend de la zone géographique desservie, de l’activation des services et des accords en vigueur avec les partenaires concernés."
+      ],
+      [
+        "Tarifs et disponibilité",
+        "Les tarifs, disponibilités, gares, horaires, transporteurs et conditions particulières présentés sur la plateforme sont liés au trajet sélectionné et aux informations communiquées par la compagnie ou l’opérateur concerné. Les informations affichées peuvent évoluer avant la confirmation de la réservation ; l’utilisateur est invité à les vérifier avant de valider."
+      ],
+      [
+        "Attribution des sièges",
+        "Pour le transport interurbain, le numéro de siège n’est pas sélectionné directement par le voyageur dans l’application : lorsqu’un siège numéroté est applicable, il est attribué par la compagnie partenaire depuis son espace de gestion après confirmation effective du paiement. Avant cette attribution, l’interface peut afficher « siège en attente d’attribution »."
+      ],
+      [
+        "Frais et promotions",
+        "Les frais de service, taxes applicables et remises promotionnelles, lorsqu’ils existent, sont présentés à l’utilisateur avant la validation finale de sa commande. Les offres promotionnelles sont soumises aux conditions particulières et aux périodes de validité annoncées lors de leur présentation. Les conditions financières entre MESSAY SARLU et ses partenaires relèvent de leurs accords respectifs."
+      ],
+      [
+        "Réclamation commerciale",
+        "Pour toute question concernant une offre, un tarif ou une réservation, contactez le service client de MESSAY SARLU par e-mail à messayci@gmail.com ou par téléphone au +225 05 75 54 16 33. Pour une contestation ou une demande de remboursement, consultez également le Règlement des litiges et la Politique de remboursement. Dernière mise à jour : 17 décembre 2026."
+      ]
+    ]
+  },
+  "remboursements": {
+    "title": "Politique de remboursement",
+    "intro": "Modalités générales d’examen des demandes de remboursement selon le service et la situation — Dernière mise à jour : 17 décembre 2026.",
+    "sections": [
+      [
+        "Champ d’application",
+        "La présente politique précise les modalités générales de traitement des demandes de remboursement liées aux services proposés sur MESSAY : réservation de trajets interurbains auprès de compagnies partenaires et courses de tricycle. Les règles spécifiques applicables dépendent du service concerné, des conditions du transporteur ou de l’opérateur, de la nature de l’incident et des dispositions légales impératives."
+      ],
+      [
+        "Droit à remboursement",
+        "L’éligibilité à un remboursement et ses éventuelles modalités ou retenues dépendent du motif de la demande, de la situation de la réservation ou de la course, des règles fixées par la compagnie partenaire ou l’opérateur concerné et des droits prévus par la réglementation applicable. Une mention générale « billet non remboursable » ne saurait écarter les droits impératifs reconnus à l’utilisateur par la loi. Les conditions particulières portées à sa connaissance avant la commande sont prises en compte lors de l’examen du dossier."
+      ],
+      [
+        "Annulation, retard et incidents de trajet",
+        "Les demandes liées à une annulation par le passager ou par le transporteur, à un retard important ou à l’inexécution d’une prestation sont examinées selon les conditions de la compagnie ou du service, les justificatifs disponibles et la réglementation applicable. Lorsqu’un paiement n’a pas abouti ou qu’un double débit est signalé, la situation fait l’objet d’une vérification technique et transactionnelle avant toute régularisation ou décision de remboursement."
+      ],
+      [
+        "Faire une demande",
+        "Pour soumettre une demande de remboursement, contactez le service client de MESSAY SARLU à l’adresse messayci@gmail.com ou par téléphone au +225 05 75 54 16 33, en précisant la date concernée, le type de prestation, la référence de réservation ou de course si disponible, le motif de la demande et les justificatifs utiles. Les modalités et délais de traitement sont communiqués lors de l’examen du dossier. Ne transmettez jamais votre mot de passe, votre code secret ni un numéro complet de carte bancaire."
+      ],
+      [
+        "Paiements non confirmés et vérifications techniques",
+        "Une tentative de paiement échouée, annulée ou non confirmée par les systèmes de paiement ne vaut pas règlement effectif ni validation d’un billet. En cas d’incertitude sur le statut d’une transaction, MESSAY SARLU procède aux vérifications nécessaires auprès des systèmes concernés avant de confirmer ou d’ajuster la situation de la commande. Toute restitution de fonds éventuelle est soumise à la vérification du paiement et aux règles applicables du moyen de paiement utilisé."
+      ]
+    ]
+  },
+  "paiements": {
+    "title": "Paiements et reversements",
+    "intro": "Cadre général des opérations de paiement et des règlements liés aux prestations de transport — Dernière mise à jour : 17 décembre 2026.",
+    "sections": [
+      [
+        "Périmètre",
+        "MESSAY permet le règlement de réservations de trajets interurbains auprès de compagnies partenaires et, selon les fonctionnalités actives et les zones desservies, d’autres prestations liées au transport. Les environnements de test ou de démonstration ne donnent lieu à aucun paiement réel ni à l’émission de billets valides."
+      ],
+      [
+        "Intégration de paiement",
+        "Les opérations de paiement en ligne s’appuient sur des prestataires spécialisés intégrés à la plateforme, notamment GeniusPay pour les fonctionnalités concernées lorsqu’elles sont activées. L’activation effective d’un moyen de paiement dépend de sa mise en service opérationnelle et des conditions applicables à chaque transaction."
+      ],
+      [
+        "Confirmation de paiement et délivrance",
+        "La validation d’une réservation payée ou l’émission d’un billet payé est subordonnée à la confirmation effective de la transaction par les systèmes de paiement concernés. Un simple affichage d’écran, un retour d’interface ou une tentative non confirmée ne vaut pas preuve de paiement. L’attribution du siège, lorsqu’elle s’applique, relève de la compagnie partenaire après confirmation du paiement."
+      ],
+      [
+        "Données de transaction",
+        "Dans le cadre du traitement et du suivi des opérations, la plateforme peut traiter des références de commande, identifiants de transaction, montants, statuts de paiement et informations nécessaires au rapprochement ou à la gestion des réclamations. Les données éventuellement collectées directement par le prestataire de paiement sont également soumises à ses propres politiques de confidentialité et conditions. Pour les données traitées par MESSAY, consultez la Politique de confidentialité."
+      ],
+      [
+        "Reversements et contacts",
+        "Les modalités de reversement, calendriers, frais, commissions et responsabilités financières entre MESSAY SARLU et les compagnies de transport partenaires sont régis par les accords et conventions conclus entre les parties. Pour toute question relative à un paiement, un rapprochement ou une réclamation, contactez MESSAY SARLU à messayci@gmail.com ou au +225 05 75 54 16 33. Ne communiquez jamais votre mot de passe ni vos codes secrets de paiement."
+      ]
+    ]
+  },
+  "suppression-compte": {
+    "title": "Suppression de compte et des données",
+    "intro": "Modalités de demande de fermeture d’un compte MESSAY et d’effacement des données associées — Dernière mise à jour : 17 décembre 2026.",
+    "sections": [
+      [
+        "Droit de demander la suppression",
+        "Le titulaire d’un compte MESSAY peut demander la fermeture de son compte ainsi que la suppression ou l’anonymisation des données personnelles qui y sont associées, dans les conditions et limites prévues par la réglementation applicable."
+      ],
+      [
+        "Procédure de demande",
+        "Pour demander la suppression de votre compte et des données associées, adressez une demande à MESSAY SARLU par courriel à messayci@gmail.com (de préférence depuis l’adresse associée au compte) ou par téléphone au +225 05 75 54 16 33, en précisant le numéro de téléphone ou les identifiants permettant d’identifier le compte concerné. Cette page a un rôle informatif et n’exécute pas automatiquement une suppression. Ne transmettez jamais votre mot de passe, votre code secret ni un numéro complet de carte bancaire."
+      ],
+      [
+        "Vérification de la demande",
+        "Afin de protéger les utilisateurs contre les demandes non autorisées ou frauduleuses, MESSAY SARLU peut solliciter des informations proportionnées permettant de confirmer que la demande émane bien du titulaire du compte, sans jamais demander de mot de passe."
+      ],
+      [
+        "Données supprimées et données conservées",
+        "Lorsqu’une demande de suppression est validée et traitée, les données de profil, préférences, sessions et informations de compte non soumises à une obligation légale de conservation sont supprimées ou anonymisées. Certaines données liées aux réservations, billets, transactions, litiges ou obligations légales et comptables peuvent toutefois être conservées pendant les durées exigées par la loi ou nécessaires au règlement d’un différend en cours."
+      ],
+      [
+        "Suivi et confirmation",
+        "MESSAY SARLU accuse réception de la demande, procède aux vérifications nécessaires et notifie une confirmation de prise en compte ou de traitement par le canal de contact indiqué par l’utilisateur. Pour toute question relative au suivi d’une demande en cours, contactez messayci@gmail.com ou le +225 05 75 54 16 33."
+      ]
+    ]
+  }
+}

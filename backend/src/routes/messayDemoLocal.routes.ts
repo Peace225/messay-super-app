@@ -51,14 +51,30 @@ const remoteDemoAllowed = (req: Request): boolean =>
   process.env.MESSAY_DEMO_REMOTE_TEST_ENABLED === 'true' &&
   req.user?.role === 'USER' &&
   typeof req.user?.id === 'string' &&
-  demoTestUserIds().has(req.user.id.toLowerCase());
+  (
+    demoTestUserIds().has(req.user.id.toLowerCase()) ||
+    (
+      // Les comptes invites sont controles en base par authenticate.
+      // Le mode local conserve son allowlist explicite.
+      process.env.MESSAY_DEPLOY_ENV === 'staging' &&
+      process.env.MESSAY_STAGING_PERSISTENT_ACCESS_ENABLED === 'true'
+    )
+  );
 
 const demoWritesAllowed = (req: Request): boolean =>
   allowed() &&
   process.env.MESSAY_DEMO_WRITES_ENABLED === 'true' &&
   req.user?.role === 'USER' &&
   typeof req.user?.id === 'string' &&
-  demoTestUserIds().has(req.user.id.toLowerCase()) &&
+  (
+    demoTestUserIds().has(req.user.id.toLowerCase()) ||
+    (
+      // Les comptes invites sont controles en base par authenticate.
+      // Le mode local conserve son allowlist explicite.
+      process.env.MESSAY_DEPLOY_ENV === 'staging' &&
+      process.env.MESSAY_STAGING_PERSISTENT_ACCESS_ENABLED === 'true'
+    )
+  ) &&
   (
     (
       process.env.MESSAY_DEPLOY_ENV === 'local' &&

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feat/messay-billetterie-test-google-play-20261214
+      - feat/messay-portail-juridique-20261217
     paths:
       - .github/workflows/messay-google-test-aab.yml
 

@@ -1,4 +1,7 @@
-import { isMessayStagingAccountAllowed } from '../config/messayStagingAccess';
+import {
+  isMessayStagingAccountAllowed,
+  StagingAccessUnavailableError,
+} from '../config/messayStagingAccess';
 import type { Request, Response, NextFunction } from 'express';
 import type { UserRole } from '@prisma/client';
 import { verifyAccessToken } from '../utils/jwt';
@@ -62,7 +65,22 @@ export const authenticate = async (
     return;
   }
 
-  if (!isMessayStagingAccountAllowed(user.id)) {
+  let stagingAccountAllowed: boolean;
+
+  try {
+    stagingAccountAllowed =
+      await isMessayStagingAccountAllowed(user.id);
+  } catch {
+    console.error('[auth] Controle STAGING indisponible');
+
+    res.status(503).json({
+      error: 'Service d’authentification temporairement indisponible'
+    });
+
+    return;
+  }
+
+  if (!stagingAccountAllowed) {
     res.status(403).json({
       code: 'MESSAY_STAGING_ACCOUNT_DENIED'
     });

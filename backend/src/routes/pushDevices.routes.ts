@@ -1,6 +1,10 @@
 import { Router, type Request, type Response } from 'express';
 import prisma from '../config/database';
 import { verifyAccessToken } from '../utils/jwt';
+import {
+  isMessayStagingAccountAllowed,
+  StagingAccessUnavailableError,
+} from '../config/messayStagingAccess';
 
 /**
  * MESSAY : registre des appareils, indépendant des conducteurs/tricycles.
@@ -41,6 +45,18 @@ pushDevicesRouter.post('/devices', async (req: Request, res: Response): Promise<
       return;
     }
 
+    if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
+      const allowed =
+        await isMessayStagingAccountAllowed(userId);
+
+      if (!allowed) {
+        res.status(403).json({
+          code: 'MESSAY_STAGING_ACCOUNT_DENIED',
+        });
+        return;
+      }
+    }
+
     const { expoPushToken, platform } = req.body ?? {};
     if (
       typeof expoPushToken !== 'string' ||
@@ -68,6 +84,13 @@ pushDevicesRouter.post('/devices', async (req: Request, res: Response): Promise<
 
     res.status(200).json({ success: true });
   } catch (error) {
+    if (error instanceof StagingAccessUnavailableError) {
+      res.status(503).json({
+        error: 'Service d’authentification temporairement indisponible',
+      });
+      return;
+    }
+
     console.error('[MESSAY/PUSH/REGISTER]', error);
     res.status(500).json({ error: 'Enregistrement push indisponible' });
   }
@@ -79,6 +102,18 @@ pushDevicesRouter.delete('/devices', async (req: Request, res: Response): Promis
     if (!userId) {
       res.status(401).json({ error: 'Session MESSAY invalide ou expirée' });
       return;
+    }
+
+    if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
+      const allowed =
+        await isMessayStagingAccountAllowed(userId);
+
+      if (!allowed) {
+        res.status(403).json({
+          code: 'MESSAY_STAGING_ACCOUNT_DENIED',
+        });
+        return;
+      }
     }
 
     const expoPushToken = req.body?.expoPushToken;
@@ -93,6 +128,13 @@ pushDevicesRouter.delete('/devices', async (req: Request, res: Response): Promis
     `;
     res.status(204).send();
   } catch (error) {
+    if (error instanceof StagingAccessUnavailableError) {
+      res.status(503).json({
+        error: 'Service d’authentification temporairement indisponible',
+      });
+      return;
+    }
+
     console.error('[MESSAY/PUSH/REVOKE]', error);
     res.status(500).json({ error: 'Révocation push indisponible' });
   }

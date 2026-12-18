@@ -15,6 +15,8 @@ import {
 } from 'socket.io';
 import swaggerUi from 'swagger-ui-express';
 import prisma from './config/database';
+import { isMessayStagingAccountAllowed } from './config/messayStagingAccess';
+import { stagingRegistrationEnabled } from './config/stagingRegistration';
 import { creerRouterBilletQrPassager } from './routes/messayBilletQr.routes';
 import { verifyAccessToken } from './utils/jwt';
 import { authenticate, authorize } from './middleware/auth';
@@ -118,7 +120,11 @@ if (messayStaging) {
           req.path === '/api/auth/me')
       );
 
+    const allowedStagingRegistration = stagingRegistrationEnabled() &&
+      req.method === 'POST' && req.path === '/api/auth/passenger/register';
+
     if (
+      allowedStagingRegistration ||
       allowedStagingTricycleCourse ||
       allowedStagingTricycleGpsHttp ||
       allowedStagingTricycleAvailability ||
@@ -677,6 +683,9 @@ io.use(async (socket, next) => {
       );
     }
     if (messayStaging) {
+      if (!(await isMessayStagingAccountAllowed(user.id))) {
+        return next(new Error('MESSAY_STAGING_SOCKET_FORBIDDEN'));
+      }
       const passenger = process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
       const driver = process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
       if (
@@ -725,7 +734,36 @@ io.on('connection', (socket: Socket) => {
       'driver:availability:refresh',
     ]);
 
-    socket.use((packet, next) => {
+    // Revalidation des droits, y compris pour les sockets inactifs.
+    let checking: Promise<boolean> | undefined;
+    const checkAccess = (): Promise<boolean> => {
+      if (checking) return checking;
+      checking = (async () => {
+        try {
+          const user = await prisma.user.findUnique({
+            where: { id: socket.data.userId },
+            select: { id: true, role: true, isBlocked: true },
+          });
+          const passenger = process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
+          const driver = process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
+          return Boolean(socket.connected && user && !user.isBlocked &&
+            user.role === socket.data.role && passenger && driver && passenger !== driver &&
+            process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED === 'true' &&
+            typeof socket.data.expiresAt === 'number' && socket.data.expiresAt * 1000 > Date.now() &&
+            ((user.id === passenger && user.role === 'USER') ||
+             (user.id === driver && user.role === 'CONDUCTEUR')) &&
+            await isMessayStagingAccountAllowed(user.id));
+        } catch { return false; }
+      })().finally(() => { checking = undefined; });
+      return checking;
+    };
+    const accessTimer = setInterval(() => {
+      void checkAccess().then(ok => { if (!ok) socket.disconnect(true); });
+    }, 5000);
+    accessTimer.unref?.();
+    socket.once('disconnect', () => clearInterval(accessTimer));
+
+    socket.use(async (packet, next) => {
       const event = packet[0];
       const allowed = socket.data.role === 'CONDUCTEUR'
         ? driverEvents
@@ -740,6 +778,11 @@ io.on('connection', (socket: Socket) => {
         );
       }
 
+      if (!(await checkAccess()) || !socket.connected) {
+        next(new Error('MESSAY_STAGING_SOCKET_FORBIDDEN'));
+        socket.disconnect(true);
+        return;
+      }
       next();
     });
   }

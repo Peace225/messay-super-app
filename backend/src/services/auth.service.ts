@@ -1,4 +1,7 @@
-import { isMessayStagingAccountAllowed } from '../config/messayStagingAccess';
+import {
+  isMessayStagingAccountAllowed,
+  StagingAccessUnavailableError,
+} from '../config/messayStagingAccess';
 /**
  * MESSAY — AuthService avec OTP passager.
  * Dépend de src/services/sms.service.ts et de la table SQL
@@ -10,6 +13,10 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeE
 import { Prisma, UserRole, type User } from '@prisma/client';
 import prisma from '../config/database';
 import { CURRENT_TERMS } from '../config/legalTerms';
+import {
+  hashStagingInvitationToken,
+  isValidStagingInvitationToken,
+} from '../config/stagingTesterInvitation';
 import { UserRepository } from '../repositories/user.repository';
 import {
   generateAccessToken,
@@ -83,6 +90,44 @@ function assertPhone(telephone: string): string {
 export class AuthService {
   /** Inscription historique. À désactiver publiquement après migration OTP. */
   async register(data: RegisterInput) {
+    const isStaging =
+      process.env.MESSAY_DEPLOY_ENV === 'staging';
+
+    let invitationHash: string | undefined;
+
+    if (isStaging) {
+      if (
+        process.env.MESSAY_DEMO_ENABLED !== 'true' ||
+        process.env.MESSAY_STAGING_INVITATIONS_ENABLED !== 'true' ||
+        process.env.MESSAY_STAGING_PERSISTENT_ACCESS_ENABLED !== 'true'
+      ) {
+        throw new AuthError(
+          'Inscription STAGING desactivee.',
+          503
+        );
+      }
+
+      if (
+        !isValidStagingInvitationToken(
+          data.invitationCode
+        )
+      ) {
+        throw new AuthError(
+          'Invitation STAGING requise ou invalide.',
+          403
+        );
+      }
+
+      invitationHash = hashStagingInvitationToken(
+        data.invitationCode
+      );
+    } else if (data.invitationCode !== undefined) {
+      throw new AuthError(
+        'Invitation non autorisee dans cet environnement.',
+        400
+      );
+    }
+
     if (
       data.acceptedTerms !== true ||
       data.termsVersion !== CURRENT_TERMS.version
@@ -137,6 +182,89 @@ export class AuthService {
           );
         }
 
+        let stagingInvitationId: string | undefined;
+        let stagingGrantedAt: Date | undefined;
+
+        if (isStaging) {
+          if (!invitationHash) {
+            throw new AuthError(
+              'Invitation STAGING invalide.',
+              403
+            );
+          }
+
+          // Acquerir le verrou avant de mesurer l'expiration.
+          // La requete parametree ne contient jamais le code brut.
+          const lockedInvitations = await tx.$queryRaw<
+            Array<{ id: string }>
+          >`
+            SELECT id
+            FROM public."StagingTesterInvitation"
+            WHERE "tokenHash" = ${invitationHash}
+              AND telephone = ${telephone}
+              AND "consumedAt" IS NULL
+              AND "revokedAt" IS NULL
+            FOR UPDATE
+          `;
+
+          const invitation = lockedInvitations[0];
+
+          if (!invitation) {
+            throw new AuthError(
+              'Invitation STAGING invalide ou indisponible.',
+              403
+            );
+          }
+
+          // Horloge PostgreSQL apres acquisition du verrou.
+          // clock_timestamp() n'est pas fige au debut
+          // de la transaction, contrairement a now().
+          const databaseClock = await tx.$queryRaw<
+            Array<{ currentTime: Date }>
+          >`
+            SELECT clock_timestamp() AS "currentTime"
+          `;
+
+          const now = databaseClock[0]?.currentTime;
+
+          if (
+            !(now instanceof Date) ||
+            !Number.isFinite(now.getTime())
+          ) {
+            throw new AuthError(
+              'Horloge STAGING indisponible.',
+              503
+            );
+          }
+
+          const consumed =
+            await tx.stagingTesterInvitation.updateMany({
+              where: {
+                id: invitation.id,
+                tokenHash: invitationHash,
+                telephone,
+                consumedAt: null,
+                revokedAt: null,
+                expiresAt: {
+                  gt: now,
+                },
+              },
+              data: {
+                consumedAt: now,
+              },
+            });
+
+          if (consumed.count !== 1) {
+            throw new AuthError(
+              'Invitation STAGING invalide ou indisponible.',
+              403
+            );
+          }
+
+          stagingInvitationId = invitation.id;
+          stagingGrantedAt = now;
+        }
+
         const createdUser = await tx.user.create({
           data: {
             nom,
@@ -157,6 +285,34 @@ export class AuthService {
             source: 'PASSENGER_REGISTRATION',
           },
         });
+
+        if (isStaging) {
+          if (
+            !stagingInvitationId ||
+            !stagingGrantedAt
+          ) {
+            throw new AuthError(
+              'Autorisation STAGING indisponible.',
+              503
+            );
+          }
+
+          const accessTtlDays = 30;
+
+          const accessExpiresAt = new Date(
+            stagingGrantedAt.getTime() +
+            accessTtlDays * 24 * 60 * 60 * 1000
+          );
+
+          await tx.stagingTesterAccess.create({
+            data: {
+              userId: createdUser.id,
+              invitationId: stagingInvitationId,
+              grantedAt: stagingGrantedAt,
+              expiresAt: accessExpiresAt,
+            },
+          });
+        }
 
         return createdUser;
       });
@@ -190,7 +346,23 @@ export class AuthService {
       throw new AuthError('Votre compte MESSAY est bloqué', 403);
     }
 
-    if (!isMessayStagingAccountAllowed(user.id)) {
+    let stagingAccountAllowed: boolean;
+
+    try {
+      stagingAccountAllowed =
+        await isMessayStagingAccountAllowed(user.id);
+    } catch (error) {
+      if (error instanceof StagingAccessUnavailableError) {
+        throw new AuthError(
+          'Service d’authentification temporairement indisponible',
+          503
+        );
+      }
+
+      throw error;
+    }
+
+    if (!stagingAccountAllowed) {
       throw new AuthError(
         'Compte non autorise dans cet environnement',
         403
@@ -226,7 +398,23 @@ export class AuthService {
     if (!user) throw new AuthError('Session révoquée', 401);
     if (user.isBlocked) throw new AuthError('Votre compte MESSAY est bloqué', 403);
 
-    if (!isMessayStagingAccountAllowed(user.id)) {
+    let stagingAccountAllowed: boolean;
+
+    try {
+      stagingAccountAllowed =
+        await isMessayStagingAccountAllowed(user.id);
+    } catch (error) {
+      if (error instanceof StagingAccessUnavailableError) {
+        throw new AuthError(
+          'Service d’authentification temporairement indisponible',
+          503
+        );
+      }
+
+      throw error;
+    }
+
+    if (!stagingAccountAllowed) {
       throw new AuthError(
         'Compte non autorise dans cet environnement',
         403

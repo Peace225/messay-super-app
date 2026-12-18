@@ -48,6 +48,8 @@ export const notificationService = {
     deviceToken: string,
     orderData: MissionNotification
   ): Promise<boolean> => {
+    // Pas de liaison fiable entre token FCM et autorisation STAGING.
+    if (process.env.MESSAY_DEPLOY_ENV === 'staging') return false;
     if (!firebaseInitialized) {
       console.warn(
         '[FIREBASE] Notification ignorée : service indisponible'

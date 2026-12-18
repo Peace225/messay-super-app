@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { CURRENT_TERMS } from '../config/legalTerms';
+import {
+  isValidStagingInvitationToken,
+} from '../config/stagingTesterInvitation';
 
 /** MESSAY — Validation des requêtes d'authentification. */
 
@@ -44,6 +47,13 @@ export const registerSchema = z.object({
   password: passwordSchema,
   acceptedTerms: z.literal(true),
   termsVersion: z.literal(CURRENT_TERMS.version),
+  invitationCode: z.string()
+    .length(51)
+    .refine(
+      isValidStagingInvitationToken,
+      'Format invitation invalide.'
+    )
+    .optional(),
   role: z.literal('USER').optional(),
 }).strict();
 

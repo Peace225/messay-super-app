@@ -158,6 +158,8 @@ enum StatutMouvement {
 }
 
 model User {
+  stagingTesterAccess StagingTesterAccess?
+
   id String @id @default(uuid())
   nom String
   prenom String?
@@ -556,4 +558,39 @@ model LegalAcceptance {
 
   @@unique([userId, documentId])
   @@index([documentId])
+}
+
+
+// Invitations individuelles reservees a MESSAY STAGING.
+// Aucun code d'invitation en clair dans PostgreSQL.
+model StagingTesterInvitation {
+  id          String    @id @default(uuid())
+  tokenHash   String    @unique
+  telephone   String
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  revokedAt   DateTime?
+
+  access      StagingTesterAccess?
+
+  @@index([telephone])
+  @@index([expiresAt])
+}
+
+// Autorisation persistante des comptes testeurs.
+// Ne confere aucun droit financier ou administratif.
+model StagingTesterAccess {
+  id           String    @id @default(uuid())
+  userId       String    @unique
+  invitationId String    @unique
+  grantedAt    DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  user         User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  invitation   StagingTesterInvitation @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+
+  @@index([expiresAt])
 }

@@ -1,4 +1,7 @@
 import prisma from '../config/database';
+import {
+  isMessayStagingAccountAllowed,
+} from '../config/messayStagingAccess';
 
 export type ExpoPushResult = Readonly<{
   devices: number;
@@ -30,6 +33,27 @@ export async function notifyMessayUser(
     throw new Error('Notification MESSAY invalide');
   }
 
+  const isStaging =
+    process.env.MESSAY_DEPLOY_ENV === 'staging';
+
+  if (isStaging) {
+    const recipient = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, isBlocked: true },
+    });
+
+    if (!recipient || recipient.isBlocked) {
+      return { devices: 0, accepted: 0, rejected: 0 };
+    }
+
+    const allowed =
+      await isMessayStagingAccountAllowed(recipient.id);
+
+    if (!allowed) {
+      return { devices: 0, accepted: 0, rejected: 0 };
+    }
+  }
+
   const devices = await prisma.$queryRaw<PushDevice[]>`
     SELECT expo_push_token
     FROM public.messay_push_devices
@@ -50,6 +74,26 @@ export async function notifyMessayUser(
     body,
     data,
   }));
+
+  // Dernier controle avant transmission a Expo.
+  // Une autorisation peut avoir change depuis la lecture des appareils.
+  if (isStaging) {
+    const recipient = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, isBlocked: true },
+    });
+
+    if (!recipient || recipient.isBlocked) {
+      return { devices: 0, accepted: 0, rejected: 0 };
+    }
+
+    const allowed =
+      await isMessayStagingAccountAllowed(recipient.id);
+
+    if (!allowed) {
+      return { devices: 0, accepted: 0, rejected: 0 };
+    }
+  }
 
   const response = await fetch(
     'https://exp.host/--/api/v2/push/send',

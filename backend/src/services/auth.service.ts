@@ -13,6 +13,7 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeE
 import { Prisma, UserRole, type User } from '@prisma/client';
 import prisma from '../config/database';
 import { CURRENT_TERMS } from '../config/legalTerms';
+import { stagingRegistrationEnabled } from '../config/stagingRegistration';
 import {
   hashStagingInvitationToken,
   isValidStagingInvitationToken,
@@ -92,35 +93,28 @@ export class AuthService {
   async register(data: RegisterInput) {
     const isStaging =
       process.env.MESSAY_DEPLOY_ENV === 'staging';
+    const stagingSelfRegistration = isStaging &&
+      process.env.MESSAY_STAGING_SELF_REGISTRATION_ENABLED === 'true';
 
     let invitationHash: string | undefined;
 
     if (isStaging) {
-      if (
-        process.env.MESSAY_DEMO_ENABLED !== 'true' ||
-        process.env.MESSAY_STAGING_INVITATIONS_ENABLED !== 'true' ||
-        process.env.MESSAY_STAGING_PERSISTENT_ACCESS_ENABLED !== 'true'
-      ) {
-        throw new AuthError(
-          'Inscription STAGING desactivee.',
-          503
-        );
+      if (!stagingRegistrationEnabled()) {
+        throw new AuthError('Inscription STAGING desactivee.', 503);
       }
 
-      if (
-        !isValidStagingInvitationToken(
-          data.invitationCode
-        )
-      ) {
-        throw new AuthError(
-          'Invitation STAGING requise ou invalide.',
-          403
-        );
+      if (stagingSelfRegistration) {
+        // Aucun OTP fictif : le numero restera non verifie.
+        // Refuser tout code externe dans le mode autonome.
+        if (data.invitationCode !== undefined) {
+          throw new AuthError('Code non utilise en STAGING autonome.', 400);
+        }
+      } else {
+        if (!isValidStagingInvitationToken(data.invitationCode)) {
+          throw new AuthError('Invitation STAGING requise ou invalide.', 403);
+        }
+        invitationHash = hashStagingInvitationToken(data.invitationCode);
       }
-
-      invitationHash = hashStagingInvitationToken(
-        data.invitationCode
-      );
     } else if (data.invitationCode !== undefined) {
       throw new AuthError(
         'Invitation non autorisee dans cet environnement.',
@@ -186,83 +180,115 @@ export class AuthService {
         let stagingGrantedAt: Date | undefined;
 
         if (isStaging) {
-          if (!invitationHash) {
-            throw new AuthError(
-              'Invitation STAGING invalide.',
-              403
-            );
-          }
+          if (stagingSelfRegistration) {
+            // Un lien interne deja consomme remplit la FK existante.
+            // Ce n'est PAS une invitation a saisir ou a distribuer.
+            // Utiliser l'horloge PostgreSQL dans la meme transaction.
+            const databaseClock = await tx.$queryRaw<
+              Array<{ currentTime: Date }>
+            >`SELECT clock_timestamp() AS "currentTime"`;
+            const admissionTime = databaseClock[0]?.currentTime;
+            if (
+              !(admissionTime instanceof Date) ||
+              !Number.isFinite(admissionTime.getTime())
+            ) {
+              throw new AuthError('Horloge STAGING indisponible.', 503);
+            }
 
-          // Acquerir le verrou avant de mesurer l'expiration.
-          // La requete parametree ne contient jamais le code brut.
-          const lockedInvitations = await tx.$queryRaw<
-            Array<{ id: string }>
-          >`
-            SELECT id
-            FROM public."StagingTesterInvitation"
-            WHERE "tokenHash" = ${invitationHash}
-              AND telephone = ${telephone}
-              AND "consumedAt" IS NULL
-              AND "revokedAt" IS NULL
-            FOR UPDATE
-          `;
-
-          const invitation = lockedInvitations[0];
-
-          if (!invitation) {
-            throw new AuthError(
-              'Invitation STAGING invalide ou indisponible.',
-              403
-            );
-          }
-
-          // Horloge PostgreSQL apres acquisition du verrou.
-          // clock_timestamp() n'est pas fige au debut
-          // de la transaction, contrairement a now().
-          const databaseClock = await tx.$queryRaw<
-            Array<{ currentTime: Date }>
-          >`
-            SELECT clock_timestamp() AS "currentTime"
-          `;
-
-          const now = databaseClock[0]?.currentTime;
-
-          if (
-            !(now instanceof Date) ||
-            !Number.isFinite(now.getTime())
-          ) {
-            throw new AuthError(
-              'Horloge STAGING indisponible.',
-              503
-            );
-          }
-
-          const consumed =
-            await tx.stagingTesterInvitation.updateMany({
-              where: {
-                id: invitation.id,
-                tokenHash: invitationHash,
-                telephone,
-                consumedAt: null,
-                revokedAt: null,
-                expiresAt: {
-                  gt: now,
-                },
-              },
+            const receipt = await tx.stagingTesterInvitation.create({
               data: {
-                consumedAt: now,
+                telephone,
+                // Secret aleatoire non retourne, uniquement son empreinte.
+                tokenHash: createHash('sha256')
+                  .update(randomBytes(32))
+                  .digest('hex'),
+                createdAt: admissionTime,
+                expiresAt: new Date(admissionTime.getTime() + 72 * 3600_000),
+                consumedAt: admissionTime,
               },
+              select: { id: true },
             });
+            stagingInvitationId = receipt.id;
+            stagingGrantedAt = admissionTime;
+          } else {
+            if (!invitationHash) {
+              throw new AuthError(
+                'Invitation STAGING invalide.',
+                403
+              );
+            }
 
-          if (consumed.count !== 1) {
-            throw new AuthError(
-              'Invitation STAGING invalide ou indisponible.',
-              403
-            );
+            // Acquerir le verrou avant de mesurer l'expiration.
+            // La requete parametree ne contient jamais le code brut.
+            const lockedInvitations = await tx.$queryRaw<
+              Array<{ id: string }>
+            >`
+              SELECT id
+              FROM public."StagingTesterInvitation"
+              WHERE "tokenHash" = ${invitationHash}
+                AND telephone = ${telephone}
+                AND "consumedAt" IS NULL
+                AND "revokedAt" IS NULL
+              FOR UPDATE
+            `;
+
+            const invitation = lockedInvitations[0];
+
+            if (!invitation) {
+              throw new AuthError(
+                'Invitation STAGING invalide ou indisponible.',
+                403
+              );
+            }
+
+            // Horloge PostgreSQL apres acquisition du verrou.
+            // clock_timestamp() n'est pas fige au debut
+            // de la transaction, contrairement a now().
+            const databaseClock = await tx.$queryRaw<
+              Array<{ currentTime: Date }>
+            >`
+              SELECT clock_timestamp() AS "currentTime"
+            `;
+
+            const now = databaseClock[0]?.currentTime;
+
+            if (
+              !(now instanceof Date) ||
+              !Number.isFinite(now.getTime())
+            ) {
+              throw new AuthError(
+                'Horloge STAGING indisponible.',
+                503
+              );
+            }
+
+            const consumed =
+              await tx.stagingTesterInvitation.updateMany({
+                where: {
+                  id: invitation.id,
+                  tokenHash: invitationHash,
+                  telephone,
+                  consumedAt: null,
+                  revokedAt: null,
+                  expiresAt: {
+                    gt: now,
+                  },
+                },
+                data: {
+                  consumedAt: now,
+                },
+              });
+
+            if (consumed.count !== 1) {
+              throw new AuthError(
+                'Invitation STAGING invalide ou indisponible.',
+                403
+              );
+            }
+
+            stagingInvitationId = invitation.id;
+            stagingGrantedAt = now;
           }
-
-          stagingInvitationId = invitation.id;
-          stagingGrantedAt = now;
         }
 
         const createdUser = await tx.user.create({

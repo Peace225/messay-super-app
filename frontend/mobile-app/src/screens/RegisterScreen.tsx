@@ -26,8 +26,6 @@ async function openLegalDocument(url: string): Promise<void> {
 }
 
 type Step = 0 | 1 | 2;
-const STAGING = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV?.trim() === 'staging';
-const validInvitation = (value: string) => /^MSY-STG-[A-Za-z0-9_-]{43}$/.test(value.trim());
 const ORANGE = '#FF7900';
 const PHONE_REGEX = /^(?:0[157]\d{8})$/;
 
@@ -60,8 +58,7 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [invitationCode, setInvitationCode] = useState('');
-  const canRegister = acceptedTerms && (!STAGING || validInvitation(invitationCode));
+  const canRegister = acceptedTerms;
   const [loading, setLoading] = useState(false);
   const inFlight = useRef(false);
   const slide = useRef(new Animated.Value(0)).current;
@@ -138,11 +135,6 @@ export default function RegisterScreen() {
       return;
     }
 
-    if (STAGING && !validInvitation(invitationCode)) {
-      Alert.alert('Invitation requise', 'Saisissez le code individuel fourni par MESSAY.');
-      return;
-    }
-
     inFlight.current = true;
     setLoading(true);
     let accountCreated = false;
@@ -154,11 +146,9 @@ export default function RegisterScreen() {
         password,
         acceptedTerms,
         termsVersion: LEGAL_TERMS_VERSION,
-        ...(STAGING ? { invitationCode: invitationCode.trim() } : {}),
       });
 
       accountCreated = true;
-      setInvitationCode('');
 
       // Le backend authentifie le compte réellement créé.
       const session = await passengerAuthService.login(
@@ -299,15 +289,6 @@ export default function RegisterScreen() {
                   editable={!loading}
                 />
 
-                {STAGING && <View style={styles.legalSection}>
-                  <Text style={styles.label}>Code d’invitation — test MESSAY</Text>
-                  <TextInput style={styles.input} value={invitationCode}
-                    onChangeText={setInvitationCode} autoCapitalize="none"
-                    autoCorrect={false} secureTextEntry editable={!loading}
-                    placeholder="MSY-STG-…" placeholderTextColor="#7D8DA9"
-                    accessibilityLabel="Code d’invitation" maxLength={80} />
-                  <Text style={styles.legalNotice}>Code individuel à usage unique. Aucun paiement réel.</Text>
-                </View>}
                 <View style={styles.legalSection}>
                   <TouchableOpacity
                     style={styles.legalConsentRow}

@@ -94,7 +94,6 @@ export default function LoginScreen() {
   const cardEntrance = useRef(new Animated.Value(0)).current;
   const haloMotion = useRef(new Animated.Value(0)).current;
   const buttonScale = useRef(new Animated.Value(1)).current;
-  const [focusedField, setFocusedField] = useState<'phone' | 'password' | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -414,12 +413,12 @@ export default function LoginScreen() {
       </View>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardContainer}
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="always"
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         >
@@ -449,11 +448,16 @@ export default function LoginScreen() {
             </View>
           </Animated.View>
 
-          <Animated.View style={[styles.cardShell, {
-            opacity: cardEntrance,
-            transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }) },
-              { scale: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] }) }],
-          }]}>
+          <Animated.View style={[
+            styles.cardShell,
+            Platform.OS === 'ios' ? {
+              opacity: cardEntrance,
+              transform: [
+                { translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }) },
+                { scale: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] }) },
+              ],
+            } : null,
+          ]}>
             <LinearGradient
               colors={['rgba(255,255,255,0.12)', 'rgba(255,139,31,0.33)', 'rgba(107,135,203,0.16)']}
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
@@ -477,7 +481,7 @@ export default function LoginScreen() {
 
                 <View style={styles.field}>
                   <Text style={styles.label}>NUMÉRO DE TÉLÉPHONE</Text>
-                  <View style={[styles.inputBox, focusedField === 'phone' && styles.inputFocus]}>
+                  <View style={styles.inputBox}>
                     <View style={styles.iconBox}>
                       <Ionicons name="call-outline" size={19} color="#FF9C38" />
                     </View>
@@ -489,8 +493,7 @@ export default function LoginScreen() {
                       placeholderTextColor="#758199"
                       value={telephone}
                       onChangeText={setTelephone}
-                      onFocus={() => setFocusedField('phone')}
-                      onBlur={() => setFocusedField(null)}
+                      autoFocus
                       keyboardType="phone-pad"
                       returnKeyType="next"
                       textContentType="telephoneNumber"
@@ -507,7 +510,7 @@ export default function LoginScreen() {
 
                 <View style={styles.field}>
                   <Text style={styles.label}>MOT DE PASSE</Text>
-                  <View style={[styles.inputBox, focusedField === 'password' && styles.inputFocus]}>
+                  <View style={styles.inputBox}>
                     <View style={styles.iconBox}>
                       <Ionicons name="lock-closed-outline" size={20} color="#FF9C38" />
                     </View>
@@ -517,8 +520,6 @@ export default function LoginScreen() {
                       placeholderTextColor="#758199"
                       value={password}
                       onChangeText={setPassword}
-                      onFocus={() => setFocusedField('password')}
-                      onBlur={() => setFocusedField(null)}
                       secureTextEntry={!showPassword}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -624,7 +625,7 @@ const styles = StyleSheet.create({
   eyebrowText: { fontSize: 11, letterSpacing: 2.2, fontWeight: '800', color: '#FBB16D' },
   cardShell: { borderRadius: 31, shadowColor: '#FF761C', shadowRadius: 22, shadowOpacity: 0.15, elevation: 12 },
   cardBorder: { borderRadius: 31, padding: 1.5 },
-  card: { borderRadius: 30, paddingHorizontal: 23, paddingTop: 26, paddingBottom: 23, overflow: 'hidden' },
+  card: { borderRadius: 30, paddingHorizontal: 23, paddingTop: 26, paddingBottom: 23, overflow: 'visible' },
   cardAccent: { height: 3, position: 'absolute', left: 0, right: 0, top: 0 },
   welcomeIcon: { height: 35, width: 35, borderRadius: 12, backgroundColor: 'rgba(255,139,30,0.11)', borderWidth: 1, borderColor: 'rgba(255,146,30,0.26)', justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
   welcome: { fontSize: 25, fontWeight: '900', lineHeight: 32, color: '#FFFFFF', letterSpacing: -0.5 },

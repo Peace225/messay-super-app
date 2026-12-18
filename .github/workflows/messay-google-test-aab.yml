@@ -2,12 +2,6 @@ name: MESSAY - AAB Google Play TEST
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feat/messay-billetterie-test-google-play-20261214
-      - feat/messay-portail-juridique-20261217
-    paths:
-      - .github/workflows/messay-google-test-aab.yml
 
 permissions:
   contents: read
@@ -59,6 +53,9 @@ jobs:
       - name: Installer les dependances
         run: npm ci
 
+      - name: Tester le consentement GPS
+        run: node --test scripts/tricycle-background-gps.test.cjs
+
       - name: Valider TypeScript
         run: npx --no-install tsc --noEmit
 
@@ -66,7 +63,7 @@ jobs:
         run: |
           eas build \
             --platform android \
-            --profile google-play-internal-staging \
+            --profile google-play-staging \
             --local \
             --non-interactive \
             --output "$GITHUB_WORKSPACE/MESSAY-GOOGLE-TESTEURS.aab"

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 const TASK = 'MESSAY_TRICYCLE_BACKGROUND_GPS_V1';
 const COURSE_KEY = 'messay:gps:active-course';
@@ -156,6 +156,73 @@ TaskManager.defineTask<{
   }
 });
 
+// Information explicite avant toute demande GPS Android.
+let gpsDisclosurePending: Promise<boolean> | null = null;
+let gpsDisclosureKey: string | null = null;
+
+async function requestGpsDisclosure(
+  courseId: string,
+  driverUserId: string,
+  revision: number
+): Promise<boolean> {
+  const key = JSON.stringify([
+    courseId,
+    driverUserId,
+    revision,
+  ]);
+
+  while (gpsDisclosurePending) {
+    if (gpsDisclosureKey === key) {
+      return gpsDisclosurePending;
+    }
+
+    await gpsDisclosurePending;
+
+    if (revision !== gpsRevision) return false;
+  }
+
+  if (revision !== gpsRevision) return false;
+
+  const pending = new Promise<boolean>((resolve) => {
+    Alert.alert(
+      'Localisation en arrière-plan',
+      "MESSAY collecte votre position GPS pour permettre " +
+      "au passager de suivre votre déplacement dès " +
+      "l'acceptation de sa course et pendant le trajet, " +
+      "même lorsque l'application est en arrière-plan " +
+      "ou que votre écran est verrouillé.\n\n" +
+      "Votre position est transmise au service MESSAY " +
+      "pour le suivi de cette course. " +
+      "Le suivi est arrêté à la fin de la course " +
+      "ou lors de votre déconnexion.",
+      [
+        {
+          text: 'Refuser',
+          style: 'cancel',
+          onPress: () => resolve(false),
+        },
+        {
+          text: 'Accepter et continuer',
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: false }
+    );
+  });
+
+  gpsDisclosurePending = pending;
+  gpsDisclosureKey = key;
+
+  void pending.then(() => {
+    if (gpsDisclosurePending === pending) {
+      gpsDisclosurePending = null;
+      gpsDisclosureKey = null;
+    }
+  });
+
+  return pending;
+}
+
 export async function startTricycleBackgroundGps(
   courseId: string,
   driverUserId: string
@@ -167,6 +234,22 @@ export async function startTricycleBackgroundGps(
   }
 
   const revision = ++gpsRevision;
+
+  const consent = await requestGpsDisclosure(
+    courseId,
+    driverUserId,
+    revision
+  );
+
+  if (revision !== gpsRevision) return;
+
+  if (!consent) {
+    await serializeGps(async () => {
+      if (revision !== gpsRevision) return;
+      await stopTracking();
+    });
+    return;
+  }
 
   const foreground = await Location.requestForegroundPermissionsAsync();
 

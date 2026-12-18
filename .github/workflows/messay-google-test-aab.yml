@@ -91,3 +91,5 @@ jobs:
 # RUN5 - Android permissions hardening.
 
 # RUN6 - Android login keyboard fix.
+
+# RUN7 - Android login keyboard stabilization.

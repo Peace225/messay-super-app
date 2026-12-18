@@ -6,6 +6,7 @@ type RegisterInput = {
   nom: string;
   telephone: string;
   password: string;
+  invitationCode?: string;
   acceptedTerms: true;
   termsVersion: typeof LEGAL_TERMS_VERSION;
 };

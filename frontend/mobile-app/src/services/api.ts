@@ -66,7 +66,7 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
 
 type RefreshTokenResponse = {
   accessToken: string;
-  refreshToken?: string;
+  refreshToken: string;
 };
 
 /** Les endpoints publics d'auth ne doivent pas utiliser un JWT ancien
@@ -137,7 +137,10 @@ async function renewAccessToken(): Promise<string> {
       throw new Error('Réponse de renouvellement JWT invalide.');
     }
 
-    const nextRefreshToken = data.refreshToken || oldRefreshToken;
+    if (typeof data.refreshToken !== 'string' || !data.refreshToken.trim() || data.refreshToken === oldRefreshToken) {
+      throw new Error('Rotation JWT non confirmée.');
+    }
+    const nextRefreshToken = data.refreshToken;
 
     // Un logout ou une autre connexion peut intervenir pendant l'appel.
     // Ne surtout pas réactiver l'ancienne session dans ce cas.
@@ -228,6 +231,16 @@ api.interceptors.response.use(
       );
     }
 
+    if (status === 403 && request?._sentAccessToken &&
+        !isAuthEndpoint(request.url) && !isExternalUrl(request.url) &&
+        error.response?.data?.code === 'MESSAY_STAGING_ACCOUNT_DENIED') {
+      const current = useAuthStore.getState();
+      if (current.user?.id === request._sentUserId && current.accessToken === request._sentAccessToken) {
+        await current.logout();
+      }
+      return Promise.reject(error);
+    }
+
     if (
       status !== 401 ||
       !request ||
@@ -263,6 +276,9 @@ api.interceptors.response.use(
       }
 
       await refreshPromise;
+      if (useAuthStore.getState().user?.id !== request._sentUserId || !useAuthStore.getState().accessToken) {
+        return Promise.reject(error);
+      }
 
       // L'intercepteur de requête insérera le token le plus récent.
       return api(request);

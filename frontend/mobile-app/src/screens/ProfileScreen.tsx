@@ -26,6 +26,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from 'react-native';
 
 import axios from 'axios';
@@ -42,6 +43,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../store/authStore';
 import { authService } from '../services/authService';
 import api from '../services/api';
+
+import { LEGAL_LINKS } from '../services/legalLinks';
+
+async function openLegalLink(url: string): Promise<void> {
+  try {
+    await Linking.openURL(url);
+  } catch {
+    Alert.alert(
+      'Document indisponible',
+      'Impossible d’ouvrir ce document. Veuillez réessayer.'
+    );
+  }
+}
+
 
 // ============================================================
 // MESSAY MOBILE - PROFIL UTILISATEUR
@@ -1016,6 +1031,78 @@ export default function ProfileScreen() {
                 router.push('/support')
               }
             />
+          </View>
+
+          {/* INFORMATIONS LEGALES MESSAY */}
+
+          <View style={styles.glassSection}>
+            <Text style={styles.sectionTitlePro}>
+              Informations légales
+            </Text>
+
+            <MenuOptionPro
+              icon="info-circle"
+              title="Centre juridique"
+              sub="Tous les documents officiels"
+              onPress={() =>
+                void openLegalLink(LEGAL_LINKS.center)
+              }
+            />
+
+            <MenuOptionPro
+              icon="shield-alt"
+              title="Politique de confidentialité"
+              sub="Protection de vos données personnelles"
+              onPress={() =>
+                void openLegalLink(LEGAL_LINKS.privacy)
+              }
+            />
+
+            <MenuOptionPro
+              icon="file-alt"
+              title="Conditions générales d’utilisation"
+              sub="Conditions d’utilisation de MESSAY"
+              onPress={() =>
+                void openLegalLink(LEGAL_LINKS.terms)
+              }
+            />
+
+            <MenuOptionPro
+              icon="info-circle"
+              title="Mentions légales"
+              sub="Informations sur MESSAY SARLU"
+              onPress={() =>
+                void openLegalLink(LEGAL_LINKS.notices)
+              }
+            />
+
+            <MenuOptionPro
+              icon="wallet"
+              title="Paiements et reversements"
+              sub="Conditions et modalités de paiement"
+              onPress={() =>
+                void openLegalLink(LEGAL_LINKS.payments)
+              }
+            />
+
+            <MenuOptionPro
+              icon="receipt"
+              title="Politique de remboursement"
+              sub="Modalités de remboursement"
+              onPress={() =>
+                void openLegalLink(LEGAL_LINKS.refunds)
+              }
+            />
+
+            <MenuOptionPro
+              icon="user-shield"
+              title="Suppression de compte et données"
+              sub="Consulter la procédure officielle"
+              onPress={() =>
+                void openLegalLink(LEGAL_LINKS.deletion)
+              }
+            />
+
           </View>
 
           {/* DÉCONNEXION */}

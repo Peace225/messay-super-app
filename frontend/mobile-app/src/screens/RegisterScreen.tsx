@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, Animated, Easing, KeyboardAvoidingView, Platform, ScrollView,
-  StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,6 +9,18 @@ import { useRouter } from 'expo-router';
 import axios from 'axios';
 import { passengerAuthService } from '../services/passengerAuthService';
 import { useAuthStore } from '../store/authStore';
+import { LEGAL_LINKS } from '../services/legalLinks';
+
+async function openLegalDocument(url: string): Promise<void> {
+  try {
+    await Linking.openURL(url);
+  } catch {
+    Alert.alert(
+      'Document indisponible',
+      'Impossible d’ouvrir ce document. Veuillez réessayer.'
+    );
+  }
+}
 
 type Step = 0 | 1 | 2;
 const ORANGE = '#FF7900';
@@ -42,6 +54,7 @@ export default function RegisterScreen() {
   const [telephone, setTelephone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const inFlight = useRef(false);
   const slide = useRef(new Animated.Value(0)).current;
@@ -107,6 +120,14 @@ export default function RegisterScreen() {
 
     if (password !== confirmPassword) {
       Alert.alert('Confirmation incorrecte', 'Les mots de passe sont différents.');
+      return;
+    }
+
+    if (!acceptedTerms) {
+      Alert.alert(
+        'Conditions générales',
+        'Veuillez accepter les conditions générales d’utilisation de MESSAY.'
+      );
       return;
     }
 
@@ -261,9 +282,66 @@ export default function RegisterScreen() {
                   maxLength={128}
                   editable={!loading}
                 />
+
+                <View style={styles.legalSection}>
+                  <TouchableOpacity
+                    style={styles.legalConsentRow}
+                    disabled={loading}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{
+                      checked: acceptedTerms,
+                      disabled: loading,
+                    }}
+                    onPress={() => setAcceptedTerms(value => !value)}
+                  >
+                    <Ionicons
+                      name={acceptedTerms ? 'checkbox' : 'square-outline'}
+                      size={24}
+                      color={acceptedTerms ? ORANGE : '#94A3B8'}
+                    />
+                    <Text style={styles.legalConsentText}>
+                      J’accepte les conditions générales
+                      d’utilisation de MESSAY.
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    accessibilityRole="link"
+                    onPress={() => void openLegalDocument(LEGAL_LINKS.terms)}
+                  >
+                    <Text style={styles.legalLink}>
+                      Conditions générales d’utilisation
+                    </Text>
+                  </TouchableOpacity>
+
+                  <Text style={styles.legalNotice}>
+                    Découvrez comment MESSAY traite et protège
+                    vos données personnelles.
+                  </Text>
+
+                  <TouchableOpacity
+                    accessibilityRole="link"
+                    onPress={() => void openLegalDocument(LEGAL_LINKS.privacy)}
+                  >
+                    <Text style={styles.legalLink}>
+                      Politique de confidentialité
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
-            <TouchableOpacity disabled={loading || transitioning} onPress={next} accessibilityRole="button" style={styles.action}>
+            <TouchableOpacity
+              disabled={loading || transitioning || (step === 2 && !acceptedTerms)}
+              onPress={next}
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: loading || transitioning || (step === 2 && !acceptedTerms),
+              }}
+              style={[
+                styles.action,
+                step === 2 && !acceptedTerms && styles.actionDisabled,
+              ]}
+            >
               <LinearGradient colors={['#FF8C00', '#F97316']} style={styles.actionGradient}>
                 {loading ? <ActivityIndicator color="white" /> : <><Text style={styles.actionText}>{step === 0 ? 'SUIVANT' : step === 1 ? 'SUIVANT' : 'CRÉER MON COMPTE'}</Text><Ionicons name="arrow-forward" size={20} color="white" /></>}
               </LinearGradient>
@@ -282,6 +360,40 @@ export default function RegisterScreen() {
 }
 
 const styles = StyleSheet.create({
+  legalSection: {
+    marginTop: 22,
+    paddingTop: 18,
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+    gap: 12,
+  },
+  legalConsentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+  },
+  legalConsentText: {
+    flex: 1,
+    color: '#CBD5E1',
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  legalLink: {
+    color: '#FDBA74',
+    fontSize: 13,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+    lineHeight: 22,
+  },
+  legalNotice: {
+    color: '#94A3B8',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+  actionDisabled: {
+    opacity: 0.45,
+  },
   root: { flex: 1, backgroundColor: '#0A1223' }, flex: { flex: 1 },
   orbTop: { position: 'absolute', width: 290, height: 290, borderRadius: 145, backgroundColor: '#F97316', top: -150, right: -120 },
   orbBottom: { position: 'absolute', width: 260, height: 260, borderRadius: 130, backgroundColor: '#334EA7', opacity: 0.16, bottom: -150, left: -100 },

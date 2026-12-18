@@ -2,6 +2,11 @@ name: MESSAY - AAB Google Play TEST
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/messay-portail-juridique-20261217
+    paths:
+      - .github/workflows/messay-google-test-aab.yml
 
 permissions:
   contents: read

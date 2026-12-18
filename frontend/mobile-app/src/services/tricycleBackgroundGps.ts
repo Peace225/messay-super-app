@@ -235,6 +235,14 @@ export async function startTricycleBackgroundGps(
 
   const revision = ++gpsRevision;
 
+  // Aucun ancien suivi pendant une nouvelle autorisation.
+  await serializeGps(async () => {
+    if (revision !== gpsRevision) return;
+    await stopTracking();
+  });
+
+  if (revision !== gpsRevision) return;
+
   const consent = await requestGpsDisclosure(
     courseId,
     driverUserId,

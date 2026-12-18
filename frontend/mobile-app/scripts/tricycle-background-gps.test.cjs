@@ -152,6 +152,7 @@ const tick = () => new Promise(
 test('01 - Information avant permission Android', async () => {
   const s = setup();
   const pending = s.start(COURSE, 'driver-1');
+  await tick();
 
   assert.deepEqual(s.calls, ['disclosure']);
 
@@ -171,6 +172,7 @@ test('01 - Information avant permission Android', async () => {
 test('02 - Refus du consentement', async () => {
   const s = setup();
   const pending = s.start(COURSE, 'driver-1');
+  await tick();
 
   s.refuse();
   await pending;
@@ -182,6 +184,7 @@ test('02 - Refus du consentement', async () => {
 test('03 - Refus permission foreground', async () => {
   const s = setup({ foreground: 'denied' });
   const pending = s.start(COURSE, 'driver-1');
+  await tick();
 
   s.accept();
 
@@ -194,6 +197,7 @@ test('03 - Refus permission foreground', async () => {
 test('04 - Refus permission background', async () => {
   const s = setup({ background: 'denied' });
   const pending = s.start(COURSE, 'driver-1');
+  await tick();
 
   s.accept();
 
@@ -205,6 +209,7 @@ test('04 - Refus permission background', async () => {
 test('05 - Arret pendant le consentement', async () => {
   const s = setup();
   const pending = s.start(COURSE, 'driver-1');
+  await tick();
 
   await s.stop();
 
@@ -219,6 +224,7 @@ test('06 - Isolation entre conducteurs', async () => {
   const s = setup();
 
   const first = s.start(COURSE, 'driver-1');
+  await tick();
   const second = s.start(COURSE, 'driver-2');
 
   s.accept(0);
@@ -239,6 +245,7 @@ test('07 - Isolation entre courses', async () => {
   const s = setup();
 
   const first = s.start(COURSE, 'driver-1');
+  await tick();
   const second = s.start(OTHER, 'driver-1');
 
   s.accept(0);
@@ -263,6 +270,7 @@ test('08 - Arret du GPS actif', async () => {
   const s = setup();
 
   const pending = s.start(COURSE, 'driver-1');
+  await tick();
 
   s.accept();
   await pending;
@@ -296,4 +304,69 @@ test('10 - Identifiant de course invalide', async () => {
   );
 
   assert.deepEqual(s.calls, []);
+});
+
+
+test('11 - Ancien GPS arrete avant nouveau consentement', async () => {
+  const s = setup();
+
+  const first = s.start(COURSE, 'driver-1');
+  await tick();
+  s.accept(0);
+  await first;
+
+  assert.equal(s.running(), true);
+
+  const second = s.start(OTHER, 'driver-1');
+  await tick();
+
+  assert.equal(s.running(), false);
+  assert.equal(s.storage.size, 0);
+
+  s.refuse(1);
+  await second;
+
+  assert.equal(s.running(), false);
+});
+
+test('12 - Ancien GPS arrete si foreground refuse', async () => {
+  const options = {};
+  const s = setup(options);
+
+  const first = s.start(COURSE, 'driver-1');
+  await tick();
+  s.accept(0);
+  await first;
+
+  options.foreground = 'denied';
+
+  const second = s.start(OTHER, 'driver-1');
+  await tick();
+  s.accept(1);
+
+  await assert.rejects(second);
+
+  assert.equal(s.running(), false);
+  assert.equal(s.storage.size, 0);
+});
+
+test('13 - Ancien GPS arrete si background refuse', async () => {
+  const options = {};
+  const s = setup(options);
+
+  const first = s.start(COURSE, 'driver-1');
+  await tick();
+  s.accept(0);
+  await first;
+
+  options.background = 'denied';
+
+  const second = s.start(OTHER, 'driver-1');
+  await tick();
+  s.accept(1);
+
+  await assert.rejects(second);
+
+  assert.equal(s.running(), false);
+  assert.equal(s.storage.size, 0);
 });

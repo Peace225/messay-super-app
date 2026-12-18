@@ -9,7 +9,10 @@ import { useRouter } from 'expo-router';
 import axios from 'axios';
 import { passengerAuthService } from '../services/passengerAuthService';
 import { useAuthStore } from '../store/authStore';
-import { LEGAL_LINKS } from '../services/legalLinks';
+import {
+  LEGAL_LINKS,
+  LEGAL_TERMS_VERSION,
+} from '../services/legalLinks';
 
 async function openLegalDocument(url: string): Promise<void> {
   try {
@@ -140,6 +143,8 @@ export default function RegisterScreen() {
         nom: nom.trim(),
         telephone: formatted,
         password,
+        acceptedTerms,
+        termsVersion: LEGAL_TERMS_VERSION,
       });
 
       accountCreated = true;

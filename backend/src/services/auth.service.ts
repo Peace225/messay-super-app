@@ -9,6 +9,7 @@ import bcrypt from 'bcrypt';
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { Prisma, UserRole, type User } from '@prisma/client';
 import prisma from '../config/database';
+import { CURRENT_TERMS } from '../config/legalTerms';
 import { UserRepository } from '../repositories/user.repository';
 import {
   generateAccessToken,
@@ -82,6 +83,16 @@ function assertPhone(telephone: string): string {
 export class AuthService {
   /** Inscription historique. À désactiver publiquement après migration OTP. */
   async register(data: RegisterInput) {
+    if (
+      data.acceptedTerms !== true ||
+      data.termsVersion !== CURRENT_TERMS.version
+    ) {
+      throw new AuthError(
+        'Veuillez accepter la version actuelle des CGU.',
+        400
+      );
+    }
+
     if (data.role && data.role !== 'USER') {
       throw new AuthError('Inscription publique réservée aux clients', 403);
     }
@@ -102,15 +113,52 @@ export class AuthService {
     const hashedPassword = await bcrypt.hash(data.password, 12);
 
     try {
-      const user = await UserRepository.create({
-        nom,
-        prenom: data.prenom?.trim() || null,
-        email: null,
-        telephone,
-        password: hashedPassword,
-        role: UserRole.USER,
-        isVerified: false,
-        isBlocked: false,
+      const user = await prisma.$transaction(async (tx) => {
+        const document = await tx.legalDocument.findUnique({
+          where: {
+            documentType_version_language: {
+              documentType: CURRENT_TERMS.documentType,
+              version: CURRENT_TERMS.version,
+              language: CURRENT_TERMS.language,
+            },
+          },
+        });
+
+        if (
+          !document ||
+          document.sha256 !== CURRENT_TERMS.sha256 ||
+          createHash('sha256')
+            .update(document.content, 'utf8')
+            .digest('hex') !== CURRENT_TERMS.sha256
+        ) {
+          throw new AuthError(
+            'Document juridique temporairement indisponible.',
+            503
+          );
+        }
+
+        const createdUser = await tx.user.create({
+          data: {
+            nom,
+            prenom: data.prenom?.trim() || null,
+            email: null,
+            telephone,
+            password: hashedPassword,
+            role: UserRole.USER,
+            isVerified: false,
+            isBlocked: false,
+          },
+        });
+
+        await tx.legalAcceptance.create({
+          data: {
+            userId: createdUser.id,
+            documentId: document.id,
+            source: 'PASSENGER_REGISTRATION',
+          },
+        });
+
+        return createdUser;
       });
       return {
         user: publicProfile(user),

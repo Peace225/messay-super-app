@@ -10,3 +10,7 @@ export const LEGAL_LINKS = {
   refunds: `${LEGAL_BASE_URL}/legal/remboursements`,
   deletion: `${LEGAL_BASE_URL}/legal/suppression-compte`,
 } as const;
+
+
+// Version des CGU acceptees lors de l'inscription.
+export const LEGAL_TERMS_VERSION = '2026-12-17' as const;

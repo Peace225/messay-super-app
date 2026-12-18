@@ -1,10 +1,13 @@
 import api from './api';
+import { LEGAL_TERMS_VERSION } from './legalLinks';
 import type { AuthSession, AuthUser } from '../store/authStore';
 
 type RegisterInput = {
   nom: string;
   telephone: string;
   password: string;
+  acceptedTerms: true;
+  termsVersion: typeof LEGAL_TERMS_VERSION;
 };
 
 type RegisterResponse = {

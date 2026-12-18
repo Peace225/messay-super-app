@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CURRENT_TERMS } from '../config/legalTerms';
 
 /** MESSAY — Validation des requêtes d'authentification. */
 
@@ -41,6 +42,8 @@ export const registerSchema = z.object({
   prenom: z.string().trim().max(100).optional(),
   telephone: telephoneSchema,
   password: passwordSchema,
+  acceptedTerms: z.literal(true),
+  termsVersion: z.literal(CURRENT_TERMS.version),
   role: z.literal('USER').optional(),
 }).strict();
 

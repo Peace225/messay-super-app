@@ -41,6 +41,68 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Installer le NDK Android
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          NDK_VERSION="27.1.12297006"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          test -n "$SDK_ROOT"
+          test -d "$SDK_ROOT"
+
+          echo "===== ESPACE DISQUE ====="
+          df -h
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          test -x "$SDKMANAGER"
+
+          echo "SDK_ROOT=$SDK_ROOT"
+          echo "SDKMANAGER=$SDKMANAGER"
+          echo "NDK_VERSION=$NDK_VERSION"
+
+          echo "===== LICENCES ANDROID ====="
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
+          set -o pipefail
+
+          echo "===== INSTALLATION NDK ====="
+
+          for attempt in 1 2 3; do
+            echo "Tentative $attempt sur 3"
+
+            if "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;$NDK_VERSION"; then
+              break
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Installation NDK impossible"
+              exit 1
+            fi
+
+            sleep 20
+          done
+
+          echo "===== VERIFICATION NDK ====="
+
+          NDK_DIR="$SDK_ROOT/ndk/$NDK_VERSION"
+
+          test -f "$NDK_DIR/source.properties"
+          test -f "$NDK_DIR/ndk-build"
+
+          cat "$NDK_DIR/source.properties"
+
+          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27[.]1[.]12297006[[:space:]]*$'             "$NDK_DIR/source.properties"
+
+          echo "NDK_INSTALLATION=OK"
+
       - name: Configurer Expo EAS
         uses: expo/expo-github-action@v8
         with:
@@ -93,3 +155,5 @@ jobs:
 # RUN6 - Android login keyboard fix.
 
 # RUN7 - Android login keyboard stabilization.
+
+# RUN8 - Explicit Android NDK installation and verification.

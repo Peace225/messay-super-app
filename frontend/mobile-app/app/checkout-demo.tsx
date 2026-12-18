@@ -39,6 +39,7 @@ export default function CheckoutDemo() {
     date?: string;
     heure?: string;
     expire_le?: string;
+    montant_indicatif_xof?: string;
   }>();
 
   const reservationId = read(params.reservation_id);
@@ -61,6 +62,8 @@ export default function CheckoutDemo() {
 
   const valid =
     allowed &&
+    /^\d{1,7}$/.test(read(params.montant_indicatif_xof)) &&
+    Number(read(params.montant_indicatif_xof)) <= 2500000 &&
     UUID.test(reservationId) &&
     passengerName.length >= 2 &&
     passengerName.length <= 160 &&
@@ -160,6 +163,7 @@ export default function CheckoutDemo() {
             Passager : {passengerName}
           </Text>
 
+          <Text style={styles.description}>Tarif indicatif réservé : {read(params.montant_indicatif_xof)} FCFA</Text>
           <Text style={styles.amount}>0 FCFA</Text>
 
           <Text style={styles.description}>

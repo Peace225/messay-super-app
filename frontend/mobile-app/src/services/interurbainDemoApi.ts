@@ -46,6 +46,7 @@ export interface DemoDeparture {
 }
 
 export interface DemoReservation {
+  montant_indicatif_xof: number;
   reservation_id: string;
   expire_le: string;
   statut: 'EN_ATTENTE';
@@ -170,6 +171,8 @@ export const interurbainDemoApi = {
     if (
       !data ||
       !UUID.test(data.reservation_id) ||
+      !Number.isInteger(data.montant_indicatif_xof) ||
+      data.montant_indicatif_xof < 0 || data.montant_indicatif_xof > 2500000 ||
       data.statut !== 'EN_ATTENTE' ||
       data.billet_emis !== false ||
       data.paiement_actif !== false ||

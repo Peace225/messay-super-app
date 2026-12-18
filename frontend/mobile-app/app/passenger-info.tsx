@@ -623,6 +623,7 @@ export default function PassengerInfo() {
           params: {
             reservation_id: hold.reservation_id,
             expire_le: hold.expire_le,
+            montant_indicatif_xof: String(hold.montant_indicatif_xof),
             nom: nom.trim().replace(/\s+/g, ' '),
             phone: phone.trim(),
             company,

@@ -11,12 +11,15 @@ import { authenticate, authorize } from '../middleware/auth';
 
 export const messayDemoLocalRouter = Router();
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const LOCAL_DB = 'postgresql://postgres:postgres@127.0.0.1:54322/messay_preprod_clone?schema=public';
+const LOCAL_DB = 'postgresql://postgres:postgres@127.0.0.1:54322/messay_bloc3_qa?schema=public';
 const allowed = () =>
   process.env.MESSAY_DEMO_ENABLED === 'true' &&
   (
     (
       process.env.NODE_ENV === 'development' &&
+      process.env.MESSAY_DEPLOY_ENV === 'local' &&
+      process.env.MESSAY_LOCAL_HTTP_TEST === 'true' &&
+      process.env.RENDER !== 'true' &&
       process.env.DATABASE_URL === LOCAL_DB &&
       process.env.DIRECT_URL === LOCAL_DB
     ) ||
@@ -52,18 +55,17 @@ const remoteDemoAllowed = (req: Request): boolean =>
 
 const demoWritesAllowed = (req: Request): boolean =>
   allowed() &&
+  process.env.MESSAY_DEMO_WRITES_ENABLED === 'true' &&
+  req.user?.role === 'USER' &&
+  typeof req.user?.id === 'string' &&
+  demoTestUserIds().has(req.user.id.toLowerCase()) &&
   (
-    process.env.MESSAY_DEPLOY_ENV !== 'staging' ||
     (
-      process.env.MESSAY_DEMO_WRITES_ENABLED === 'true' &&
-      (
-        (
-          process.env.RENDER !== 'true' &&
-          process.env.MESSAY_LOCAL_HTTP_TEST === 'true'
-        ) ||
-        remoteDemoAllowed(req)
-      )
-    )
+      process.env.MESSAY_DEPLOY_ENV === 'local' &&
+      process.env.MESSAY_LOCAL_HTTP_TEST === 'true' &&
+      process.env.RENDER !== 'true'
+    ) ||
+    remoteDemoAllowed(req)
   );
 
 const demoWritesOnly: RequestHandler = (req, res, next) => {
@@ -294,16 +296,8 @@ messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate,
       if (checks.length !== 1 || checks[0]?.is_demo !== true) {
         res.status(409).json({code:'DEMO_DEPART_NON_AUTORISE'}); return;
       }
-      const reservationQuery =
-        process.env.MESSAY_DEPLOY_ENV === 'staging'
-          ? Prisma.sql`
+      const reservationQuery = Prisma.sql`
               SELECT * FROM messay_demo.bloquer_place_test(
-                CAST(${affectationId} AS uuid),
-                CAST(${actor} AS uuid),
-                CAST(${requestId} AS uuid))
-            `
-          : Prisma.sql`
-              SELECT * FROM public.messay_mobile_bloquer_place(
                 CAST(${affectationId} AS uuid),
                 CAST(${actor} AS uuid),
                 CAST(${requestId} AS uuid))
@@ -318,7 +312,19 @@ messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate,
       if (rows.length !== 1 || !r || !UUID.test(r.reservation_id) || r.statut !== 'EN_ATTENTE') {
         res.status(503).json({ code: 'DEMO_HOLD_INCOHERENT' }); return;
       }
-      res.status(201).json({ reservation_id:r.reservation_id,expire_le:r.expire_le,
+      let montantIndicatif: number | undefined;
+      {
+        const prices = await prisma.$queryRaw<Array<{montant_xof:number}>>(Prisma.sql`
+          SELECT montant_xof FROM messay_demo.tarifs_reserves
+          WHERE hold_id=CAST(${r.reservation_id} AS uuid)
+        `);
+        montantIndicatif = prices[0]?.montant_xof;
+        if (prices.length !== 1 || typeof montantIndicatif !== 'number' ||
+            !Number.isInteger(montantIndicatif) || montantIndicatif < 0 || montantIndicatif > 2500000) {
+          res.status(503).json({code:'DEMO_TARIF_INCOHERENT'}); return;
+        }
+      }
+      res.status(201).json({ montant_indicatif_xof:montantIndicatif, reservation_id:r.reservation_id,expire_le:r.expire_le,
         statut:'EN_ATTENTE',billet_emis:false,paiement_actif:false,
         environnement:'DEMO_LOCAL',valable_pour_voyager:false });
     } catch {

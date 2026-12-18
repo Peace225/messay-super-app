@@ -1239,7 +1239,6 @@ if (
   throw new Error('PORT invalide');
 }
 const HOST =
-  process.env.MESSAY_DEPLOY_ENV === 'staging' &&
   process.env.MESSAY_LOCAL_HTTP_TEST === 'true'
     ? '127.0.0.1'
     : '0.0.0.0';

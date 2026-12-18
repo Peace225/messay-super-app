@@ -89,3 +89,5 @@ jobs:
 # Relance explicite de la compilation AAB TEST apres certification GPS HTTPS.
 
 # RUN5 - Android permissions hardening.
+
+# RUN6 - Android login keyboard fix.

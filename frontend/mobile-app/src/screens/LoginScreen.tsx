@@ -419,7 +419,7 @@ export default function LoginScreen() {
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps="always"
           showsVerticalScrollIndicator={false}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         >
@@ -492,11 +492,13 @@ export default function LoginScreen() {
                       onFocus={() => setFocusedField('phone')}
                       onBlur={() => setFocusedField(null)}
                       keyboardType="phone-pad"
+                      returnKeyType="next"
                       textContentType="telephoneNumber"
                       autoComplete="tel"
                       autoCorrect={false}
                       maxLength={20}
                       editable={!loading}
+                      showSoftInputOnFocus={true}
                       autoCapitalize="none"
                       accessibilityLabel="Numéro de téléphone"
                     />
@@ -523,6 +525,7 @@ export default function LoginScreen() {
                       textContentType="password"
                       autoComplete="current-password"
                       editable={!loading}
+                      showSoftInputOnFocus={true}
                       accessibilityLabel="Mot de passe"
                     />
                     <TouchableOpacity
@@ -630,11 +633,11 @@ const styles = StyleSheet.create({
   field: { marginBottom: 18 },
   label: { color: '#CBD4E4', fontSize: 10, fontWeight: '800', letterSpacing: 1.3, marginBottom: 10 },
   inputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#090F1E', borderRadius: 17, height: 58, borderWidth: 1.2, borderColor: '#34425B', paddingHorizontal: 7 },
-  inputFocus: { borderColor: '#FFA344', backgroundColor: '#111B2D', shadowColor: '#FF8B26', shadowOpacity: 0.19, shadowRadius: 12, elevation: 3 },
+  inputFocus: { borderColor: '#FFA344', backgroundColor: '#111B2D', shadowColor: '#FF8B26', shadowOpacity: 0.19, shadowRadius: 12 },
   iconBox: { width: 42, height: 42, borderRadius: 12, backgroundColor: '#2B231E', borderWidth: 1, borderColor: 'rgba(255,145,37,0.11)', justifyContent: 'center', alignItems: 'center', marginRight: 11 },
   prefix: { fontSize: 17, fontWeight: '800', color: '#FFFFFF' },
   sep: { height: 24, width: 1, backgroundColor: '#3A4760', marginHorizontal: 12 },
-  input: { flex: 1, minWidth: 0, color: '#FFFFFF', fontSize: 15, fontWeight: '600', paddingVertical: 0 },
+  input: { flex: 1, minWidth: 0, height: 48, alignSelf: 'center', color: '#FFFFFF', fontSize: 15, fontWeight: '600', paddingVertical: 0 },
   eyeButton: { paddingVertical: 10, paddingHorizontal: 7 },
   actions: { marginTop: 4, marginBottom: 25, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
   linkLeft: { color: '#F2F5FC', fontWeight: '700', fontSize: 12 },

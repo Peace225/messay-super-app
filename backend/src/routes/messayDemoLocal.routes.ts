@@ -4,6 +4,7 @@
  * pas d'insertion dans public.tickets et QR incompatibles avec la production.
  */
 import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import { isMessayStagingNeon } from '../config/messayStaging.guard';
@@ -95,6 +96,36 @@ const demoWritesOnly: RequestHandler = (req, res, next) => {
   }
   next();
 };
+
+// Protections HTTP complementaires pour le bac a sable DEMO.
+// Appliquees APRES JWT, role USER, autorisation STAGING et verrous d'ecriture.
+// MemoryStore : limite adaptee a une seule instance Render de test.
+// En multi-instance, employer un store Redis partage + quota atomique en BD.
+const demoIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { code: 'DEMO_TROP_DE_REQUETES_IP' },
+});
+
+const demoReservationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req: Request): string => req.user?.id ?? 'inconnu',
+  message: { code: 'DEMO_TROP_DE_RESERVATIONS' },
+});
+
+const demoBilletLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 12,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req: Request): string => req.user?.id ?? 'inconnu',
+  message: { code: 'DEMO_TROP_DE_BILLETS' },
+});
 
 const actorId = (req: Request): string | null =>
   typeof req.user?.id === 'string' && UUID.test(req.user.id) ? req.user.id : null;
@@ -265,6 +296,7 @@ messayDemoLocalRouter.get('/mobile/demo/departs', localOnly, authenticate, autho
 
 // Réutilise l'unique RPC de places du Dashboard / mobile.
 messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate, authorize('USER'), demoWritesOnly,
+  demoIpLimiter, demoReservationLimiter,
   async (req: Request, res: Response): Promise<void> => {
     res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
     const actor = actorId(req);
@@ -351,6 +383,7 @@ messayDemoLocalRouter.post('/mobile/demo/reservations', localOnly, authenticate,
 // Paiement fictif : AUCUN appel à un prestataire. Réservation et billet TEST
 // atomiques en PostgreSQL; aucune mutation des intentions LIVE et public.tickets.
 messayDemoLocalRouter.post('/mobile/demo/billets', localOnly, authenticate, authorize('USER'), demoWritesOnly,
+  demoIpLimiter, demoBilletLimiter,
   async (req: Request, res: Response): Promise<void> => {
     res.setHeader('Cache-Control', 'private, no-store'); res.vary('Authorization');
     const actor = actorId(req);

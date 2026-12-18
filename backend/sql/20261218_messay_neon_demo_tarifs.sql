@@ -456,14 +456,21 @@ BEGIN
   END IF;
 
   SELECT a.company_id,a.gare_id,a.date_depart + hr.heure_depart,
-         a.statut,d.prix,(c.is_active AND c.is_verified)
+         a.statut,d.prix,(c.is_active AND c.is_verified AND d.publie)
   INTO v_company_id,v_gare_id,v_depart,v_statut,v_tarif,v_approuve
   FROM public.messay_bus_affectations a
   JOIN public.horaires hr ON hr.id=a.horaire_id AND hr.destination_id=a.destination_id
-  JOIN public.destinations d ON d.id=a.destination_id AND d.company_id=a.company_id
+  JOIN public.destinations d
+    ON d.id=a.destination_id
+   AND d.company_id=a.company_id
+   AND d.gare_depart_id=a.gare_id
+  JOIN public.gares g
+    ON g.id=a.gare_id
+   AND g.company_id=a.company_id
   JOIN public.companies c ON c.id=a.company_id
   WHERE a.id=v_aid
-  FOR UPDATE OF a;
+  FOR UPDATE OF a
+  FOR SHARE OF hr,d,c,g;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'DEMO_DEPART_INTROUVABLE' USING ERRCODE='P0002';
   END IF;
@@ -476,12 +483,16 @@ BEGIN
   END IF;
 
   -- Refuser tout autre départ, y compris lors d'une reprise idempotente.
-  IF NOT EXISTS (
-    SELECT 1 FROM public.messay_interurbain_departs_places_verifies cert
-    WHERE cert.affectation_id=v_aid AND cert.company_id=v_company_id
-      AND cert.gare_id=v_gare_id
-      AND cert.reference_audit = 'MESSAY-DEMO-LOCAL-NON-PHYSIQUE-' || v_aid::text
-  ) THEN
+  PERFORM 1
+  FROM public.messay_interurbain_departs_places_verifies cert
+  WHERE cert.affectation_id=v_aid
+    AND cert.company_id=v_company_id
+    AND cert.gare_id=v_gare_id
+    AND cert.reference_audit =
+      'MESSAY-DEMO-LOCAL-NON-PHYSIQUE-' || v_aid::text
+  FOR SHARE OF cert;
+
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'DEMO_DEPART_NON_PHYSIQUE_REQUIS' USING ERRCODE='P0001';
   END IF;
 

@@ -125,6 +125,18 @@ export default function MyTicketsScreen() {
 }
 
 function ProductionTicketsScreen() {
+  const epoch = useAuthStore(s => s.sessionEpoch);
+  const owner = useAuthStore(s => s.user?.id ?? null);
+  const allowed = useAuthStore(s => s.isAuthenticated && !!s.accessToken && s.user?.role === 'USER');
+  if (!allowed || !owner) return null;
+  return <ProductionTicketsSession key={`${owner}:${epoch}`} epoch={epoch} owner={owner} />;
+}
+
+function ProductionTicketsSession({ epoch, owner }: { epoch: number; owner: string }) {
+  const current = () => {
+    const s = useAuthStore.getState();
+    return s.sessionEpoch === epoch && s.user?.id === owner && s.user.role === 'USER' && s.isAuthenticated && !!s.accessToken;
+  };
   const router = useRouter();
   const authUserId = useAuthStore((state) => state.user?.id ?? null);
   const [activeTab, setActiveTab] = useState<Tab>('upcoming');
@@ -139,6 +151,7 @@ function ProductionTicketsScreen() {
     useState<string | null>(null);
 
   const fetchTickets = useCallback(async (refresh = false) => {
+    if (!current()) return;
     const request = ++latestRequest.current;
     const sessionUserId = useAuthStore.getState().user?.id ?? null;
     if (refresh) setRefreshing(true);
@@ -148,7 +161,7 @@ function ProductionTicketsScreen() {
         throw new Error('Connexion requise. Reconnectez-vous pour consulter vos billets.');
       }
       const rows = await lireMesBilletsInterurbains(100);
-      if (request !== latestRequest.current) return;
+      if (!current() || request !== latestRequest.current) return;
       if (useAuthStore.getState().user?.id !== sessionUserId) {
         throw new Error('La session a changé. Reconnectez-vous pour voir vos billets.');
       }
@@ -157,7 +170,7 @@ function ProductionTicketsScreen() {
       setTickets(rows.filter((row) => paidStatuses.has(row.statut.trim().toUpperCase())));
       setError(null);
     } catch (caught: unknown) {
-      if (request !== latestRequest.current) return;
+      if (!current() || request !== latestRequest.current) return;
       setTickets([]); // Ne pas conserver des billets d'un compte précédent.
       setSelectedId(null);
       // Une erreur d'authentification ou de réseau n'est pas une liste vide.
@@ -167,7 +180,7 @@ function ProductionTicketsScreen() {
           : 'Impossible de récupérer les billets. Vérifiez votre connexion puis réessayez.',
       );
     } finally {
-      if (request === latestRequest.current) {
+      if (current() && request === latestRequest.current) {
         setLoading(false);
         setRefreshing(false);
       }
@@ -185,6 +198,7 @@ function ProductionTicketsScreen() {
   }, [fetchTickets, authUserId]));
 
   const openTicketDetail = useCallback(async (ticketId: string) => {
+    if (!current()) return;
     const sessionUserId =
       useAuthStore.getState().user?.id ?? null;
 
@@ -204,7 +218,7 @@ function ProductionTicketsScreen() {
 
       // Ne jamais afficher un billet après un changement
       // de compte ou une navigation ayant annulé la lecture.
-      if (request !== detailRequest.current ||
+      if (!current() || request !== detailRequest.current ||
           useAuthStore.getState().user?.id !== sessionUserId) {
         return;
       }
@@ -221,7 +235,7 @@ function ProductionTicketsScreen() {
 
       setSelectedId(ticketId);
     } catch {
-      if (request === detailRequest.current &&
+      if (current() && request === detailRequest.current &&
           useAuthStore.getState().user?.id === sessionUserId) {
         Alert.alert(
           'Détail indisponible',
@@ -229,7 +243,7 @@ function ProductionTicketsScreen() {
         );
       }
     } finally {
-      if (request === detailRequest.current) {
+      if (current() && request === detailRequest.current) {
         setOpeningDetailId(null);
       }
     }
@@ -243,6 +257,7 @@ function ProductionTicketsScreen() {
   const selected = displayedTickets.find((t) => t.id === selectedId) ?? null;
 
   const openMap = useCallback(async (ticket: TicketView) => {
+    if (!current()) return;
     if (!ticket.gareDepart) {
       Alert.alert('Gare non renseignée', 'La compagnie n’a pas encore communiqué la gare de départ.');
       return;
@@ -252,11 +267,12 @@ function ProductionTicketsScreen() {
     try {
       await Linking.openURL(url);
     } catch {
-      Alert.alert('Gare de départ', query);
+      if (current()) Alert.alert('Gare de départ', query);
     }
   }, []);
 
   const exportReceipt = useCallback(async (ticket: TicketView) => {
+    if (!current()) return;
     // Ce PDF est un récapitulatif, pas un billet d'embarquement validé.
     // Le QR d'embarquement nécessite une émission/validation sécurisée serveur.
     const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8" />
@@ -278,10 +294,13 @@ function ProductionTicketsScreen() {
       </div></body></html>`;
     try {
       const result = await Print.printToFileAsync({ html });
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(result.uri);
+      if (!current()) return;
+      const available = await Sharing.isAvailableAsync();
+      if (!current()) return;
+      if (available) await Sharing.shareAsync(result.uri);
       else Alert.alert('Récapitulatif créé', 'Le document a été généré sur cet appareil.');
     } catch {
-      Alert.alert('Erreur', 'Impossible de générer le récapitulatif.');
+      if (current()) Alert.alert('Erreur', 'Impossible de générer le récapitulatif.');
     }
   }, []);
 

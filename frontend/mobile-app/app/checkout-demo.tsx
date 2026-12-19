@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'react-native-qrcode-svg';
 import {
   ActivityIndicator,
@@ -18,6 +18,8 @@ import {
   type DemoTicket,
 } from '../src/services/interurbainDemoApi';
 
+import { useAuthStore } from '../src/store/authStore';
+
 const ORANGE = '#E95320';
 
 const UUID =
@@ -28,6 +30,25 @@ const read = (value: string | string[] | undefined) =>
 
 export default function CheckoutDemo() {
   const router = useRouter();
+  const epoch = useAuthStore(s => s.sessionEpoch);
+  const owner = useAuthStore(s => s.user?.id);
+  const authenticated = useAuthStore(s => s.isAuthenticated);
+  const role = useAuthStore(s => s.user?.role);
+  const tokenPresent = useAuthStore(s => Boolean(s.accessToken));
+  const initialSession = useRef({ epoch, owner });
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const sessionMatches = () => {
+    const s = useAuthStore.getState();
+    return Boolean(initialSession.current.owner && s.isAuthenticated && s.accessToken &&
+      s.user?.role === 'USER' && s.user.id === initialSession.current.owner &&
+      s.sessionEpoch === initialSession.current.epoch);
+  };
+  const current = () => mounted.current && sessionMatches() &&
+    initialReservation.current === latestReservation.current;
 
   const params = useLocalSearchParams<{
     reservation_id?: string;
@@ -43,6 +64,9 @@ export default function CheckoutDemo() {
   }>();
 
   const reservationId = read(params.reservation_id);
+  const initialReservation = useRef(reservationId);
+  const latestReservation = useRef(reservationId);
+  latestReservation.current = reservationId;
   const passengerName = read(params.nom);
   const passengerPhone = read(params.phone)
     .replace(/[\s().-]/g, '');
@@ -61,7 +85,9 @@ export default function CheckoutDemo() {
   }
 
   const valid =
-    allowed &&
+    allowed && authenticated && tokenPresent && role === 'USER' &&
+    owner === initialSession.current.owner && epoch === initialSession.current.epoch &&
+    sessionMatches() && initialReservation.current === reservationId &&
     /^\d{1,7}$/.test(read(params.montant_indicatif_xof)) &&
     Number(read(params.montant_indicatif_xof)) <= 2500000 &&
     UUID.test(reservationId) &&
@@ -70,7 +96,7 @@ export default function CheckoutDemo() {
     /^\+?[0-9]{8,15}$/.test(passengerPhone);
 
   const finalize = async () => {
-    if (!valid || attempted.current || ticket) return;
+    if (!valid || !current() || attempted.current || ticket) return;
 
     if (!(Date.parse(read(params.expire_le)) > Date.now())) {
       Alert.alert(
@@ -90,14 +116,16 @@ export default function CheckoutDemo() {
         passengerPhone
       );
 
+      if (!current()) return;
       setTicket(result);
     } catch {
+      if (!current()) return;
       Alert.alert(
         'Confirmation indisponible',
         'Consultez Mes tickets avant toute nouvelle reservation. Aucun paiement reel effectue.'
       );
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   };
 
@@ -224,7 +252,7 @@ export default function CheckoutDemo() {
               styles.button,
               loading && { opacity: 0.6 },
             ]}
-            disabled={loading}
+            disabled={loading || attempted.current}
             onPress={finalize}
           >
             {loading ? (

@@ -29,6 +29,18 @@ import {
 const ORANGE = '#E95320';
 
 export default function MyDemoTicketsScreen() {
+  const epoch = useAuthStore(s => s.sessionEpoch);
+  const owner = useAuthStore(s => s.user?.id ?? null);
+  const allowed = useAuthStore(s => s.isAuthenticated && !!s.accessToken && s.user?.role === 'USER');
+  if (!allowed || !owner) return null;
+  return <DemoTicketsSession key={`${owner}:${epoch}`} epoch={epoch} owner={owner} />;
+}
+
+function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) {
+  const current = () => {
+    const s = useAuthStore.getState();
+    return s.sessionEpoch === epoch && s.user?.id === owner && s.user.role === 'USER' && s.isAuthenticated && !!s.accessToken;
+  };
   const router = useRouter();
 
   const userId = useAuthStore(
@@ -50,6 +62,7 @@ export default function MyDemoTicketsScreen() {
   const requestRef = useRef(0);
 
   const load = useCallback(async () => {
+    if (!current()) return;
     const request = ++requestRef.current;
     const actor = useAuthStore.getState().user?.id;
 
@@ -76,7 +89,7 @@ export default function MyDemoTicketsScreen() {
       setOwnerId(actor);
       setTickets(rows);
     } catch {
-      if (request !== requestRef.current) return;
+      if (!current() || request !== requestRef.current) return;
 
       setTickets([]);
       setOwnerId(null);
@@ -85,7 +98,7 @@ export default function MyDemoTicketsScreen() {
         'Impossible de recuperer vos billets DEMO. Verifiez votre connexion.'
       );
     } finally {
-      if (request === requestRef.current) {
+      if (current() && request === requestRef.current) {
         setLoading(false);
       }
     }

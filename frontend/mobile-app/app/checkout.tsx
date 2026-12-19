@@ -14,7 +14,8 @@ type Json = Record<string, unknown>;
 type Phase = 'intent-requested' | 'intent-confirmed' | 'checkout-requested' | 'checkout-created' | 'review';
 type Journal = { reservationId: string; intentId?: string; amount?: number; checkoutUrl?: string; phase: Phase };
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const ENABLED = process.env.EXPO_PUBLIC_MESSAY_PAYMENT_MODE === 'production' &&
+const ENABLED = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'production' &&
+  process.env.EXPO_PUBLIC_MESSAY_PAYMENT_MODE === 'production' &&
   process.env.EXPO_PUBLIC_MESSAY_LIVE_CHECKOUT_ENABLED === 'true';
 const validUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 const isObject = (v: unknown): v is Json => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -40,13 +41,40 @@ function msg(e: unknown): string {
     ? 'Réponse serveur à vérifier. Ne recommencez pas le paiement.'
     : 'Service momentanément indisponible. Vérifiez votre dossier avant une nouvelle tentative.';
 }
+// Serialize journal access across remounts, including same-account reconnects.
+let journalQueue: Promise<unknown> = Promise.resolve();
+function journalSerial<T>(fn: () => Promise<T>): Promise<T> {
+  const next = journalQueue.then(fn);
+  journalQueue = next.catch(() => undefined);
+  return next;
+}
 export default function Checkout() {
+  const epoch = useAuthStore(s => s.sessionEpoch);
+  const owner = useAuthStore(s => s.user?.id ?? null);
+  const authenticated = useAuthStore(s => s.isAuthenticated);
+  const params = useLocalSearchParams();
+  const reservation = one(params.reservation_id ?? params.reservationId);
+  return <CheckoutSession key={JSON.stringify([epoch, owner, authenticated, reservation])} />;
+}
+function CheckoutSession() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const reservationId = one(params.reservation_id ?? params.reservationId);
   const passengerName = one(params.passenger_name ?? params.nom);
   const passengerPhone = one(params.passenger_phone ?? params.phone);
   const userId = useAuthStore(state => state.user?.id ?? null);
+  const epoch = useAuthStore(state => state.sessionEpoch);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const current = useCallback(() => {
+    const auth = useAuthStore.getState();
+    return mounted.current && !!userId && auth.user?.id === userId &&
+      auth.sessionEpoch === epoch && auth.isAuthenticated && !!auth.accessToken &&
+      (auth.user.role === 'USER' || auth.user.role === 'CLIENT');
+  }, [userId, epoch]);
+  const requireCurrent = useCallback(() => {
+    if (!current()) throw new Error('SESSION_OBSOLETE');
+  }, [current]);
   const key = validUuid(userId) && validUuid(reservationId)
     ? `messay:geniuspay:reservation:v3:${userId}:${reservationId}` : null;
   const [journal, setJournal] = useState<Journal | null>(null);
@@ -57,19 +85,23 @@ export default function Checkout() {
   const [journalBlocked, setJournalBlocked] = useState(false);
   const busyRef = useRef(false);
   const guard = () => {
-    if (busyRef.current) return false;
+    if (!current() || busyRef.current) return false;
     busyRef.current = true;
     setBusy(true);
     return true;
   };
-  const release = () => { busyRef.current = false; setBusy(false); };
+  const release = () => { busyRef.current = false; if (current()) setBusy(false); };
 
   const save = useCallback(async (j: Journal) => {
-    if (!key || !userId || useAuthStore.getState().user?.id !== userId)
-      throw new Error('Session utilisateur modifiée.');
-    await AsyncStorage.setItem(key, JSON.stringify(j));
+    requireCurrent();
+    if (!key) throw new Error('SESSION_OBSOLETE');
+    await journalSerial(async () => {
+      requireCurrent();
+      await AsyncStorage.setItem(key, JSON.stringify(j));
+    });
+    requireCurrent();
     setJournal(j);
-  }, [key, userId]);
+  }, [key, requireCurrent]);
 
   useEffect(() => {
     let active = true;
@@ -78,13 +110,13 @@ export default function Checkout() {
     setIssued(false);
     setJournalBlocked(false);
     (async () => {
-      if (!key) {
+      if (!key || !current()) {
         if (active) { setInfo('Connectez-vous et choisissez une réservation valide.'); setLoading(false); }
         return;
       }
       try {
-        const saved = await AsyncStorage.getItem(key);
-        if (!active) return;
+        const saved = await journalSerial(() => AsyncStorage.getItem(key));
+        if (!active || !current()) return;
         if (saved) {
           const parsed: unknown = JSON.parse(saved);
           if (!isObject(parsed) || parsed.reservationId !== reservationId ||
@@ -101,15 +133,16 @@ export default function Checkout() {
           }
         }
       } catch {
-        if (active) { setJournalBlocked(true); setInfo('Journal local indisponible : paiement bloqué par sécurité.'); }
+        if (active && current()) { setJournalBlocked(true); setInfo('Journal local indisponible : paiement bloqué par sécurité.'); }
       } finally {
-        if (active) setLoading(false);
+        if (active && current()) setLoading(false);
       }
     })();
     return () => { active = false; };
-  }, [key, reservationId]);
+  }, [key, reservationId, current]);
 
   async function prepare(): Promise<void> {
+    if (!current()) return;
     if (!ENABLED || loading || journalBlocked || busyRef.current || journal || !key ||
         !validUuid(reservationId) || passengerName.length < 3 || passengerPhone.length < 8) {
       Alert.alert('Paiement indisponible', 'Une réservation valide, un compte connecté et les validations de production sont requis.');
@@ -120,11 +153,13 @@ export default function Checkout() {
       // Journaliser AVANT le POST : une réponse réseau perdue ne doit pas
       // entraîner la création silencieuse d'une seconde intention.
       await save({ reservationId, phase: 'intent-requested' });
+      requireCurrent();
       const res = await api.post<unknown>('/interurbain/mobile/paiement-intent', {
         reservation_id: reservationId,
         passenger_name: passengerName,
         passenger_phone: passengerPhone,
       });
+      requireCurrent();
       if (!isObject(res.data) || !validUuid(res.data.intent_id) ||
           typeof res.data.amount_xof !== 'number' ||
           !Number.isSafeInteger(res.data.amount_xof) ||
@@ -136,20 +171,24 @@ export default function Checkout() {
       });
       setInfo('Montant officiel confirmé par MESSAY. Ouvrez GeniusPay pour payer.');
     } catch (e) {
+      if (!current()) return;
       setJournalBlocked(true);
       setInfo(`${msg(e)} Ne créez pas une seconde intention sans rapprochement serveur.`);
     } finally { release(); }
   }
 
   async function openCheckout(): Promise<void> {
+    if (!current()) return;
     if (!ENABLED || busyRef.current || !journal?.intentId ||
         journal.phase !== 'intent-confirmed' || !journal.amount) return;
     if (!guard()) return;
     try {
       await save({ ...journal, phase: 'checkout-requested' });
+      requireCurrent();
       const res = await api.post<unknown>('/interurbain/mobile/geniuspay-checkout', {
         intent_id: journal.intentId,
       });
+      requireCurrent();
       if (!isObject(res.data) || !trustedCheckoutUrl(res.data.checkout_url))
         throw new Error('CHECKOUT_INVALIDE');
       const next: Journal = {
@@ -158,19 +197,23 @@ export default function Checkout() {
       };
       await save(next);
       setInfo('Session GeniusPay créée. Le paiement reste en attente de vérification serveur.');
+      requireCurrent();
       await Linking.openURL(next.checkoutUrl!);
     } catch (e) {
+      if (!current()) return;
       setInfo(`${msg(e)} Ne créez pas une seconde session de paiement.`);
     } finally { release(); }
   }
 
   async function verify(): Promise<void> {
-    if (!journal?.intentId || busyRef.current || !ENABLED) return;
+    if (!current() || !journal?.intentId || busyRef.current || !ENABLED) return;
     if (!guard()) return;
     try {
+      requireCurrent();
       const res = await api.post<unknown>('/interurbain/mobile/geniuspay-status', {
         intent_id: journal.intentId,
       });
+      requireCurrent();
       if (!isObject(res.data) ||
           typeof res.data.paiement_confirme !== 'boolean' ||
           typeof res.data.billet_emis !== 'boolean')
@@ -186,6 +229,7 @@ export default function Checkout() {
           : 'Paiement non confirmé ou en rapprochement. Ne payez pas une seconde fois.');
       }
     } catch (e) {
+      if (!current()) return;
       setInfo(msg(e));
     } finally { release(); }
   }
@@ -209,7 +253,7 @@ export default function Checkout() {
           <Text style={s.value}>Attribué par la compagnie après paiement confirmé</Text>
           {issued && <View>
             <Text style={s.confirm}>Billet confirmé · Siège en attente d’attribution</Text>
-            <Pressable style={s.button} onPress={() => router.replace('/mes-tickets')}>
+            <Pressable style={s.button} onPress={() => { if (current()) router.replace('/mes-tickets'); }}>
               <Text style={s.buttonText}>Voir mon billet</Text>
             </Pressable>
           </View>}
@@ -229,7 +273,7 @@ export default function Checkout() {
         </Pressable>}
         {!loading && journal?.checkoutUrl && trustedCheckoutUrl(journal.checkoutUrl) && !issued &&
           <Pressable style={s.secondary} disabled={!ENABLED || busy}
-            onPress={() => void Linking.openURL(journal.checkoutUrl!)}>
+            onPress={() => { if (ENABLED && current() && !busyRef.current && trustedCheckoutUrl(journal.checkoutUrl)) void Linking.openURL(journal.checkoutUrl).catch(() => { if (current()) setInfo("Impossible d’ouvrir GeniusPay."); }); }}>
             <Text style={s.link}>Rouvrir la même session GeniusPay</Text>
           </Pressable>}
         {!loading && journal?.intentId && !issued &&

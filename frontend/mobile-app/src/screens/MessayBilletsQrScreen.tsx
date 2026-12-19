@@ -13,6 +13,18 @@ import { lireBilletsQr, lireQrBillet, type NouveauBilletQr, type NouveauBilletQr
 const QR_ENABLED = process.env.EXPO_PUBLIC_MESSAY_INTERURBAIN_QR_ENABLED === 'true';
 
 export default function MessayBilletsQrScreen() {
+  const epoch = useAuthStore(s => s.sessionEpoch);
+  const owner = useAuthStore(s => s.user?.id ?? null);
+  const allowed = useAuthStore(s => s.isAuthenticated && !!s.accessToken && s.user?.role === 'USER');
+  if (!allowed || !owner) return null;
+  return <QrTicketsSession key={`${owner}:${epoch}`} epoch={epoch} owner={owner} />;
+}
+
+function QrTicketsSession({ epoch, owner }: { epoch: number; owner: string }) {
+  const current = () => {
+    const s = useAuthStore.getState();
+    return s.sessionEpoch === epoch && s.user?.id === owner && s.user.role === 'USER' && s.isAuthenticated && !!s.accessToken;
+  };
   const router = useRouter();
   const userId = useAuthStore(s => s.user?.id ?? null);
   const [billets, setBillets] = useState<NouveauBilletQr[]>([]);
@@ -25,6 +37,7 @@ export default function MessayBilletsQrScreen() {
   const detailRef = useRef(0);
 
   const charger = useCallback(async (refresh = false) => {
+    if (!current()) return;
     const request = ++requestRef.current;
     const session = useAuthStore.getState().user?.id;
     if (refresh) setRefreshing(true); else setLoading(true);
@@ -32,18 +45,18 @@ export default function MessayBilletsQrScreen() {
       if (!QR_ENABLED) throw new Error('MESSAY_QR_NON_ACTIVE');
       if (!session) throw new Error('MESSAY_SESSION_ABSENTE');
       const rows = await lireBilletsQr();
-      if (request !== requestRef.current || useAuthStore.getState().user?.id !== session) return;
+      if (!current() || request !== requestRef.current || useAuthStore.getState().user?.id !== session) return;
       setBillets(rows);
       setError(null);
     } catch {
-      if (request !== requestRef.current) return;
+      if (!current() || request !== requestRef.current) return;
       setBillets([]);
       setSelected(null);
       setError(!QR_ENABLED
         ? 'La consultation des QR codes n’est pas encore activée.'
         : 'Impossible de vérifier les billets. Réessayez une fois connecté.');
     } finally {
-      if (request === requestRef.current) {
+      if (current() && request === requestRef.current) {
         setLoading(false);
         setRefreshing(false);
       }
@@ -58,20 +71,21 @@ export default function MessayBilletsQrScreen() {
   }, [charger, userId]));
 
   const afficherQr = useCallback(async (billetId: string) => {
+    if (!current()) return;
     const session = useAuthStore.getState().user?.id;
     if (!session) return Alert.alert('Connexion requise', 'Reconnectez-vous à MESSAY.');
     const request = ++detailRef.current;
     setOpeningId(billetId);
     try {
       const result = await lireQrBillet(billetId);
-      if (detailRef.current !== request || useAuthStore.getState().user?.id !== session) return;
+      if (!current() || detailRef.current !== request || useAuthStore.getState().user?.id !== session) return;
       setSelected(result);
     } catch {
-      if (detailRef.current === request && useAuthStore.getState().user?.id === session) {
+      if (current() && detailRef.current === request && useAuthStore.getState().user?.id === session) {
         Alert.alert('Billet indisponible', 'Impossible de vérifier le QR code auprès du serveur. Réessayez.');
       }
     } finally {
-      if (detailRef.current === request) setOpeningId(null);
+      if (current() && detailRef.current === request) setOpeningId(null);
     }
   }, []);
 

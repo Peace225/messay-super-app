@@ -11,6 +11,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import api from '../src/services/api';
+import { useAuthStore } from '../src/store/authStore';
 
 import {
 
@@ -48,7 +49,7 @@ import {
 
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 
 import { Ionicons } from '@expo/vector-icons';
 
@@ -321,6 +322,33 @@ function Step({ number, title, state, accent }: {
 }
 
 export default function PassengerInfo() {
+  const userId = useAuthStore(s => s.user?.id);
+  const role = useAuthStore(s => s.user?.role);
+  const epoch = useAuthStore(s => s.sessionEpoch);
+  const authenticated = useAuthStore(s => s.isAuthenticated && Boolean(s.accessToken));
+  if (!authenticated || !userId || role !== 'USER') {
+    return <View style={styles.root}><Text>Session passager requise.</Text></View>;
+  }
+  return <PassengerInfoSession key={JSON.stringify([userId, epoch])} owner={userId} epoch={epoch} />;
+}
+
+function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }) {
+  const focus = useRef({ active: false, generation: 0 });
+  useFocusEffect(React.useCallback(() => {
+    focus.current.active = true;
+    focus.current.generation += 1;
+    return () => {
+      focus.current.active = false;
+      focus.current.generation += 1;
+    };
+  }, []));
+  function current(generation: number): boolean {
+    const state = useAuthStore.getState();
+    return focus.current.active && focus.current.generation === generation &&
+      state.sessionEpoch === epoch && state.user?.id === owner &&
+      state.user.role === 'USER' && state.isAuthenticated && Boolean(state.accessToken);
+  }
+
 
   const router = useRouter();
 
@@ -572,6 +600,13 @@ export default function PassengerInfo() {
   };
 
   const onNext = async () => {
+    const generation = focus.current.generation;
+    if (!current(generation)) return;
+    const target = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV;
+    if (target !== 'staging' && target !== 'production') {
+      Alert.alert('Environnement invalide');
+      return;
+    }
     const staging =
       process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging';
 
@@ -611,12 +646,14 @@ export default function PassengerInfo() {
     try {
       const requestId = requestIdRef.current ?? Crypto.randomUUID();
       requestIdRef.current = requestId;
+      if (!current(generation)) return;
 
       if (staging) {
         const hold = await interurbainDemoApi.reserve(
           affectationId,
           requestId
         );
+        if (!current(generation)) return;
 
         router.push({
           pathname: '/checkout-demo',
@@ -641,6 +678,7 @@ export default function PassengerInfo() {
         affectation_id: affectationId,
         request_id: requestId,
       });
+      if (!current(generation)) return;
       const body: unknown = response.data;
       if (!body || typeof body !== 'object' || Array.isArray(body))
         throw new Error('REPONSE_RESERVATION_INVALIDE');
@@ -667,12 +705,13 @@ export default function PassengerInfo() {
         },
       });
     } catch {
+      if (!current(generation)) return;
       Alert.alert(
         'Réservation non confirmée',
         'La réponse serveur est indisponible ou incertaine. Aucun paiement ne doit être lancé. Revenez à vos départs et vérifiez la réservation avant une nouvelle tentative.',
       );
     } finally {
-      setSubmitting(false);
+      if (current(generation)) setSubmitting(false);
     }
   };
 

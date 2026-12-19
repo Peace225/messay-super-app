@@ -1,6 +1,6 @@
+import './config/messayBootstrap';
 import adminCompaniesRouter from './routes/adminCompanies.routes';
 
-import 'dotenv/config';
 import express, {
   type Application,
   type Request,
@@ -184,8 +184,7 @@ if (messayStaging) {
 }
 
 // Refus de démarrer STAGING sur une base ou avec des secrets non autorisés.
-const { assertMessayStaging } = require('./config/messayStaging.guard');
-assertMessayStaging();
+
 
 // Test local uniquement : aucun module exigeant les secrets Supabase Cloud n'est charge.
 // Refus strict si la base ne correspond pas au clone Docker audite.

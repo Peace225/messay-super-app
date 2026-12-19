@@ -316,15 +316,64 @@ export class CourseService {
     return course;
   }
 
-  async findNearbyDrivers(lat: number, lng: number, rayonKm = 5) {
+  async findNearbyDrivers(
+    lat: number,
+    lng: number,
+    rayonKm = 5,
+    requesterId?: string
+  ) {
     if (![lat, lng, rayonKm].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || rayonKm <= 0 || rayonKm > 30) {
       throw new CourseError('Coordonnées ou rayon invalides');
     }
+    const staging =
+      process.env.MESSAY_DEPLOY_ENV === 'staging';
+
+    const passengerId =
+      process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
+
+    const driverId =
+      process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
+
+    if (staging) {
+      if (
+        process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED !== 'true' ||
+        !passengerId ||
+        !driverId ||
+        passengerId === driverId ||
+        requesterId !== passengerId
+      ) {
+        throw new CourseError(
+          'Recherche conducteurs STAGING non autorisee',
+          403
+        );
+      }
+
+      const requester = await prisma.user.findUnique({
+        where: { id: passengerId },
+        select: { role: true, isBlocked: true },
+      });
+
+      if (
+        !requester ||
+        requester.role !== 'USER' ||
+        requester.isBlocked
+      ) {
+        throw new CourseError(
+          'Passager STAGING non autorise',
+          403
+        );
+      }
+    }
+
     const conducteurs = await prisma.conducteur.findMany({
       where: {
+        ...(staging ? { userId: driverId! } : {}),
         statut: 'DISPONIBLE', disponible: true, isAvailable: true, isVerified: true,
         positionLatitude: { not: null }, positionLongitude: { not: null },
-        user: { isBlocked: false },
+        user: {
+          isBlocked: false,
+          ...(staging ? { role: 'CONDUCTEUR' as const } : {}),
+        },
       },
       select: {
         id: true, rating: true, vehiculeType: true,

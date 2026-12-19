@@ -115,7 +115,12 @@ if (messayStaging) {
         '/api/courses/mine/conducteur',
         '/api/courses/weekly-stats',
         '/api/courses/disponibles',
-      ].includes(req.path);
+      ].includes(req.path)
+      || (
+        process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED === 'true' &&
+        req.method === 'GET' &&
+        req.path === '/api/courses/nearby-drivers'
+      );
 
     const allowedStagingPassengerAuth =
       process.env.MESSAY_STAGING_PASSENGER_AUTH_ENABLED === 'true' &&

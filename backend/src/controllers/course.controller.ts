@@ -250,7 +250,8 @@ export class CourseController {
   };
 
   findNearbyDrivers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    if (!getUserId(req, res)) return;
+    const userId = getUserId(req, res);
+    if (!userId) return;
 
     const lat = readNumber(req.query.lat ?? req.query.latitude);
     const lng = readNumber(req.query.lng ?? req.query.longitude);
@@ -263,7 +264,7 @@ export class CourseController {
     }
 
     try {
-      const drivers = await courseService.findNearbyDrivers(lat, lng, rayon);
+      const drivers = await courseService.findNearbyDrivers(lat, lng, rayon, userId);
       res.status(200).json(drivers);
     } catch (error: unknown) {
       sendError(res, error, 'findNearbyDrivers');

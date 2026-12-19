@@ -22,7 +22,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { supabase } from '../services/supabase';
+import { supabase, getCompanies } from '../services/supabase';
+
+const MESSAY_STAGING =
+  process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging';
 
 const ORANGE = '#F97316';
 const WHITE = '#FFFFFF';
@@ -186,13 +189,9 @@ export default function TicketsScreen() {
     if (asRefresh) setRefreshing(true);
     else if (!everLoaded.current) setLoading(true);
     try {
-      // La table Supabase est la source unique pour mobile et dashboards.
-      // Aucune compagnie locale ne s'affiche si Supabase est indisponible.
-      const { data, error: dbError } = await supabase
-        .from('companies')
-        .select('*')
-        .order('name', { ascending: true });
-      if (dbError) throw dbError;
+      // STAGING : API Render / Neon.
+      // PRODUCTION : Supabase via le service centralise.
+      const data = await getCompanies();
       const rows = (data ?? []) as CompanyRow[];
       const updated = rows.map(toCompany).filter((item): item is Company => item !== null);
       if (mounted.current && request === requestNumber.current) {
@@ -228,10 +227,13 @@ export default function TicketsScreen() {
   }, []);
 
   useEffect(() => {
-    const channel = supabase.channel('messay-public-companies').on(
-      'postgres_changes', { event: '*', schema: 'public', table: 'companies' },
-      () => { void loadCompanies(true); },
-    ).subscribe();
+    const channel = MESSAY_STAGING
+      ? null
+      : supabase.channel('messay-public-companies').on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'companies' },
+          () => { void loadCompanies(true); },
+        ).subscribe();
     const stateSubscription = AppState.addEventListener('change', state => {
       if (state === 'active') void loadCompanies(true);
     });
@@ -240,7 +242,7 @@ export default function TicketsScreen() {
     return () => {
       clearInterval(timer);
       stateSubscription.remove();
-      void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
   }, [loadCompanies]);
 
@@ -248,8 +250,8 @@ export default function TicketsScreen() {
     const term = keyOf(search);
     return companies.filter(item => keyOf(`${item.name} ${item.gareName || ''}`).includes(term));
   }, [companies, search]);
-  // Le carrousel affiche TOUTES les compagnies enregistrées, même avant leur vérification.
-  // Leur statut reste visible ; seuls les achats exigent la validation ADMIN.
+  // Le carrousel affiche uniquement les compagnies
+  // actives et verifiees retournees par le catalogue.
   const partners = companies;
 
   // Réinitialiser la pagination si la liste évolue (inscriptions / désactivations).

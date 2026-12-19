@@ -145,17 +145,94 @@ jobs:
 
       - name: Generer le APK signe
         run: |
-          eas build \
-            --platform android \
-            --profile staging-apk \
-            --local \
-            --non-interactive \
-            --output "$GITHUB_WORKSPACE/MESSAY-STAGING-APPETIZE.apk"
+          eas env:exec preview 'eas build --platform android --profile staging-apk --local --non-interactive --output "$GITHUB_WORKSPACE/MESSAY-STAGING-APPETIZE.apk"'
 
       - name: Verifier le APK
+        shell: bash
         run: |
-          test -s "$GITHUB_WORKSPACE/MESSAY-STAGING-APPETIZE.apk"
+          set -euo pipefail
+
+          APK="$GITHUB_WORKSPACE/MESSAY-STAGING-APPETIZE.apk"
+          test -s "$APK"
+
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK"
+
+          AAPT="$(find "$SDK/build-tools" -type f -name aapt | sort -V | tail -1)"
+          APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -1)"
+
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+
+          echo "===== PACKAGE ANDROID ====="
+
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/messay-badging.txt"
+
+          grep -q "package: name='com.messay.tricycle'" "$RUNNER_TEMP/messay-badging.txt"
+
+          echo "PACKAGE_ANDROID=OK"
+
+          echo "===== CERTIFICATION GOOGLE MAPS APK ====="
+
+          MANIFEST="$(mktemp)"
+          trap 'rm -f "$MANIFEST"' EXIT
+
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$MANIFEST"
+
+          python3 - "$MANIFEST" <<'PYMAPS'
+          import sys
+          import re
+          import hashlib
+          from pathlib import Path
+
+          manifest = Path(sys.argv[1]).read_text()
+
+          expected = "073f4dd72aad8c3df46f258bbd160e574d324f1a04addfe65c7bef54fed3c6aa"
+
+          blocks = re.split(r"(?m)^\s*E: ", manifest)
+
+          keys = []
+
+          for block in blocks:
+              if not block.startswith("meta-data"):
+                  continue
+
+              if "com.google.android.geo.API_KEY" not in block:
+                  continue
+
+              keys.extend(re.findall(
+                  r"AIza[A-Za-z0-9_-]{35}",
+                  block
+              ))
+
+          unique_keys = set(keys)
+
+          valid = (
+              len(unique_keys) == 1
+              and hashlib.sha256(
+                  next(iter(unique_keys)).encode()
+              ).hexdigest() == expected
+          )
+
+          print("GOOGLE_MAPS_MANIFEST_CERTIFIED=" + str(valid))
+
+          if not valid:
+              raise SystemExit(
+                  "REFUS : cle Google Maps absente ou incorrecte dans APK"
+              )
+          PYMAPS
+
+          echo "===== SIGNATURE ANDROID ====="
+
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+
+          echo "===== INTEGRITE APK ====="
+
+          sha256sum "$APK"
+
           echo "APK_GENERE=OK"
+          echo "APK_SIGNATURE_VERIFIEE=OK"
+          echo "APK_MAPS_CERTIFIE=OK"
 
       - name: Conserver le APK
         uses: actions/upload-artifact@v4

@@ -28,6 +28,7 @@ export interface AuthSession {
 }
 
 interface AuthState {
+  sessionEpoch: number;
   user: AuthUser | null;
   accessToken: string | null;
   refreshToken: string | null;
@@ -72,11 +73,23 @@ const EMPTY_AUTH = {
   isLoading: false,
 } as const;
 
+let logoutGeneration = 0;
+let authQueue: Promise<unknown> = Promise.resolve();
+function serial<T>(operation: () => Promise<T>): Promise<T> {
+  const result = authQueue.then(operation);
+  authQueue = result.catch(() => undefined);
+  return result;
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   ...EMPTY_AUTH,
   isLoading: true,
+  sessionEpoch: 0,
 
-  setSession: async ({ user, accessToken, refreshToken }) => {
+  setSession: ({ user, accessToken, refreshToken }) => {
+    const generation = logoutGeneration;
+    return serial(async () => {
+    if (generation !== logoutGeneration) return;
     if (!isAuthUser(user) || !accessToken?.trim() || !refreshToken?.trim()) {
       throw new Error('Session MESSAY incomplète ou invalide.');
     }
@@ -85,7 +98,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       ['refreshToken', refreshToken],
       ['user', JSON.stringify(user)],
     ]);
+    if (generation !== logoutGeneration) return;
     set({
+      sessionEpoch: get().sessionEpoch + 1,
       user,
       accessToken,
       refreshToken,
@@ -93,29 +108,44 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isAuthenticated: true,
       isLoading: false,
     });
+    });
   },
 
-  setUser: async (user) => {
+  setUser: (user) => {
+    const generation = logoutGeneration;
+    return serial(async () => {
+    if (generation !== logoutGeneration) return;
     if (!isAuthUser(user)) throw new Error('Profil utilisateur invalide.');
     await AsyncStorage.setItem('user', JSON.stringify(user));
+    if (generation !== logoutGeneration) return;
     set({
+      sessionEpoch: get().sessionEpoch + (get().user?.id === user.id ? 0 : 1),
       user,
       initialScreen: getInitialScreen(user.role),
       isAuthenticated: Boolean(get().accessToken),
       isLoading: false,
     });
+    });
   },
 
-  updateUser: async (data) => {
+  updateUser: (data) => {
+    const epoch = get().sessionEpoch;
+    return serial(async () => {
+    if (get().sessionEpoch !== epoch) throw new Error('Session modifiée.');
     const currentUser = get().user;
     if (!currentUser) return;
     const updatedUser = { ...currentUser, ...data };
     if (!isAuthUser(updatedUser)) throw new Error('Mise à jour du profil invalide.');
     await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+    if (get().sessionEpoch !== epoch) return;
     set({ user: updatedUser, initialScreen: getInitialScreen(updatedUser.role) });
+    });
   },
 
-  setTokens: async (accessToken, refreshToken) => {
+  setTokens: (accessToken, refreshToken) => {
+    const epoch = get().sessionEpoch;
+    return serial(async () => {
+    if (get().sessionEpoch !== epoch) throw new Error('Session modifiée.');
     if (!accessToken?.trim() || !refreshToken?.trim()) {
       throw new Error('Tokens MESSAY manquants.');
     }
@@ -123,21 +153,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       ['accessToken', accessToken],
       ['refreshToken', refreshToken],
     ]);
+    if (get().sessionEpoch !== epoch) return;
     set({
       accessToken,
       refreshToken,
       isAuthenticated: Boolean(get().user),
       isLoading: false,
     });
+    });
   },
 
-  logout: async () => {
+  logout: () => {
+    const token = get().accessToken;
+    logoutGeneration += 1;
+    const cleanup = serial(async () => {
     try {
       await stopTricycleBackgroundGps();
     } catch (error) {
       console.warn('[MESSAY/GPS] Arrêt natif échoué', error);
     }
-    const token = get().accessToken;
     if (token) {
       try {
         await revokePushDeviceOnLogout(token);
@@ -147,16 +181,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           error instanceof Error ? error.message : 'Erreur réseau');
       }
     }
-    try {
-      await AsyncStorage.multiRemove([...KEYS]);
-    } finally {
-      set(EMPTY_AUTH);
-    }
+    await AsyncStorage.multiRemove([...KEYS]);
+    });
+    set({ ...EMPTY_AUTH, sessionEpoch: get().sessionEpoch + 1 });
+    return cleanup;
   },
 
-  loadAuthData: async () => {
+  loadAuthData: () => {
+    const generation = logoutGeneration;
+    return serial(async () => {
+    if (generation !== logoutGeneration) return;
     try {
       const results = await AsyncStorage.multiGet([...KEYS]);
+      if (generation !== logoutGeneration) return;
       const values = Object.fromEntries(results) as Record<string, string | null>;
       const { accessToken, refreshToken, user: userJson } = values;
       if (!accessToken || !userJson) {
@@ -166,10 +203,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const user: unknown = JSON.parse(userJson);
       if (!isAuthUser(user)) {
         await AsyncStorage.multiRemove([...KEYS]);
+        if (generation !== logoutGeneration) return;
         set(EMPTY_AUTH);
         return;
       }
       set({
+        sessionEpoch: get().sessionEpoch + 1,
         user,
         accessToken,
         refreshToken: refreshToken ?? null,
@@ -178,9 +217,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isLoading: false,
       });
     } catch (error) {
+      if (generation !== logoutGeneration) return;
       console.error('[MESSAY AUTH] Restauration impossible', error);
       set(EMPTY_AUTH);
     }
+    });
   },
 
   clearInitialScreen: () => set({ initialScreen: null }),

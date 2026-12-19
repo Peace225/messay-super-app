@@ -46,6 +46,8 @@ import { BlurView } from 'expo-blur';
 
 import * as Location from 'expo-location';
 
+import { useRouter } from 'expo-router';
+import { courseService } from '../services/courseService';
 import { tricycleService } from '../services/tricycleService';
 
 import { useAuthStore } from '../store/authStore';
@@ -93,26 +95,6 @@ type RoadRoute = {
 type RouteStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 type DriverInfo = { id?: string; name?: string; phone?: string; telephone?: string; vehicle?: string; plate?: string; rating?: number };
-
-type RideSignal = { rideId?: string | number; ride?: { id?: string | number }; driver?: DriverInfo; lat?: number; lng?: number };
-
-const extractRideId = (v: unknown): string | null => {
-
-  if (!v || typeof v !== 'object') return null;
-
-  const d = v as { id?: string | number; rideId?: string | number; ride?: { id?: string | number }; data?: { id?: string | number; rideId?: string | number; ride?: { id?: string | number } } };
-
-  const id = d.rideId ?? d.ride?.id ?? d.id ?? d.data?.rideId ?? d.data?.ride?.id ?? d.data?.id;
-
-  return id === undefined || id === null || String(id).trim() === '' ? null : String(id);
-
-};
-
-const sameRide = (event: RideSignal, activeId: string | null): boolean =>
-
-  !!activeId && (event.rideId !== undefined || event.ride?.id !== undefined) &&
-
-  String(event.rideId ?? event.ride?.id) === activeId;
 
 // Même backend que src/services/api.ts ; aucun secret Google embarqué sur mobile.
 
@@ -252,6 +234,11 @@ function directDistanceKm(a: Coords, b: Coords): number {
 }
 
 export default function TricyclePremium() {
+  const router = useRouter();
+  const passengerId = useAuthStore(s => s.user?.role === 'USER' ? s.user.id : null);
+  const [checkingCourse, setCheckingCourse] = useState(true);
+  const [restoreError, setRestoreError] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
   const mapRef = useRef<MapView>(null);
 
@@ -306,6 +293,8 @@ export default function TricyclePremium() {
   const [cancelPending, setCancelPending] = useState(false);
 
   const authToken = useAuthStore(s => s.accessToken);
+  const sessionEpoch = useAuthStore(s => s.sessionEpoch);
+  const hasSession = Boolean(authToken);
 
   const [gpsLoading, setGpsLoading] = useState(true);
 
@@ -781,9 +770,29 @@ export default function TricyclePremium() {
 
   };
 
+  const currentPassenger = (id: string) => {
+    const session = useAuthStore.getState();
+    return mountedRef.current && session.user?.id === id && session.user.role === 'USER' && session.isAuthenticated && Boolean(session.accessToken) && session.sessionEpoch === sessionEpoch;
+  };
+
+  useEffect(() => {
+    let alive = true;
+    setCheckingCourse(true);
+    setRestoreError(false);
+    if (!passengerId || !hasSession) { setCheckingCourse(false); return; }
+    void courseService.getUserCourses().then(courses => {
+      if (!alive || !currentPassenger(passengerId)) return;
+      const active = courses.filter(c => c.userId === passengerId && ['EN_ATTENTE', 'ACCEPTEE', 'EN_COURS'].includes(c.statut));
+      if (active.length > 1) throw new Error('Plusieurs courses actives');
+      if (active[0]) router.push({ pathname: '/suivi-tricycle/[id]', params: { id: active[0].id } });
+    }).catch(() => { if (alive && currentPassenger(passengerId)) setRestoreError(true); })
+      .finally(() => { if (alive) setCheckingCourse(false); });
+    return () => { alive = false; };
+  }, [passengerId, hasSession, sessionEpoch, restoreAttempt]);
+
   const commander = async () => {
 
-    if (submittingRef.current || stateRef.current !== 'saisie') return;
+    if (submittingRef.current || checkingCourse || restoreError || stateRef.current !== 'saisie') return;
 
     Keyboard.dismiss();
 
@@ -836,113 +845,32 @@ export default function TricyclePremium() {
 
     clearRideListeners();
 
+    const owner = passengerId;
     try {
-
-      tricycleService.connect();
-
-      let bufferedAcceptance: RideSignal | null = null;
-
-      const applyAcceptance = (event: RideSignal) => {
-
-        if (!mountedRef.current || !sameRide(event, rideIdRef.current)) return;
-
-        // Ne jamais inventer un chauffeur lorsqu'il manque dans la réponse.
-
-        if (!event.driver || typeof event.driver !== 'object' || !event.driver.id) {
-
-          console.warn('[MESSAY] Attribution sans chauffeur identifié :', event);
-
-          return;
-
-        }
-
-        setDriverInfo(event.driver);
-
-        setPos(null);
-
-        setRoadRoute(null);
-
-        setRouteStatus('idle');
-
-        stateRef.current = 'accepte';
-
-        setState('accepte');
-
-      };
-
-      const offAccepted = tricycleService.onRideAccepted((event: RideSignal) => {
-
-        if (!rideIdRef.current) { bufferedAcceptance = event; return; }
-
-        applyAcceptance(event);
-
+      if (!owner || !currentPassenger(owner)) throw new Error('Connexion passager requise.');
+      const courses = await courseService.getUserCourses();
+      if (!currentPassenger(owner)) return;
+      const active = courses.filter(c => c.userId === owner && ['EN_ATTENTE', 'ACCEPTEE', 'EN_COURS'].includes(c.statut));
+      if (active.length > 1) throw new Error('Plusieurs courses actives : contactez le support.');
+      const course = active[0] ?? await courseService.createCourse({
+        departLatitude: pickupCoords.latitude, departLongitude: pickupCoords.longitude,
+        departAdresse: pickup.trim() || 'Position GPS',
+        destinationLatitude: destCoords.latitude, destinationLongitude: destCoords.longitude,
+        destinationAdresse: dest.trim(),
       });
-
-      const offLocation = tricycleService.onDriverLocation((event: RideSignal) => {
-
-        if (!mountedRef.current || stateRef.current !== 'accepte' ||
-
-            !sameRide(event, rideIdRef.current) ||
-
-            !Number.isFinite(event.lat) || !Number.isFinite(event.lng)) return;
-
-        setPos({ latitude: event.lat!, longitude: event.lng! });
-
-      });
-
-      const offCancelled = tricycleService.onRideCancelled((event) => {
-      if (!mountedRef.current || !sameRide(event, rideIdRef.current)) return;
-      const terminated = event.status === 'TERMINEE';
+      if (!currentPassenger(owner)) return;
+      if (!course.id || course.userId !== owner) throw new Error('Réponse de course invalide.');
       resetRideView();
-      Alert.alert(
-        terminated ? 'Course terminée' : 'Course annulée',
-        terminated ? 'Votre trajet est terminé.' : 'La course a été annulée sur le serveur.',
-      );
-    });
-
-    if (typeof offAccepted === 'function') rideListenersRef.current.push(offAccepted);
-
-      if (typeof offLocation === 'function') rideListenersRef.current.push(offLocation);
-    rideListenersRef.current.push(offCancelled);
-
-      const response: unknown = await tricycleService.createRide({
-
-        pickup: pickup.trim(), dest: dest.trim(), pickupCoords, destCoords,
-
-        service,
-
-      });
-
-      const id = extractRideId(response);
-
-      if (!id) throw new Error('Le serveur n’a pas retourné l’identifiant de la course. Vérifier createRide().');
-
-      rideIdRef.current = id;
-
-      if (mountedRef.current) setRideId(id);
-
-      if (bufferedAcceptance) applyAcceptance(bufferedAcceptance);
-
-    } catch (error) {
-
-      console.warn('Commande tricycle :', error);
-
-      // Une réponse mal formée peut cacher une course déjà créée : ne pas confirmer son annulation.
-
-      if (mountedRef.current) {
-
+      router.push({ pathname: '/suivi-tricycle/[id]', params: { id: course.id } });
+    } catch {
+      if (owner && currentPassenger(owner)) {
         resetRideView();
-
-        Alert.alert('Commande non confirmée', error instanceof Error ? error.message : 'Vérifiez votre connexion et vos courses actives avant de réessayer.');
-
+        setRestoreError(true);
+        Alert.alert('Commande non confirmée', 'Vérifiez vos courses avant toute nouvelle commande.');
       }
-
     } finally {
-
       submittingRef.current = false;
-
     }
-
   };
 
   const annulerCourse = () => {
@@ -1029,6 +957,10 @@ export default function TricyclePremium() {
 
   };
 
+  if (checkingCourse || restoreError) return <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+    <Text>{checkingCourse ? 'Vérification de vos courses...' : 'Impossible de vérifier vos courses. Aucune nouvelle commande autorisée.'}</Text>
+    {restoreError && <TouchableOpacity onPress={() => setRestoreAttempt(v => v + 1)}><Text style={{ color: '#E95320', padding: 16 }}>Réessayer</Text></TouchableOpacity>}
+  </View>;
   return (
 
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
@@ -1341,7 +1273,7 @@ export default function TricyclePremium() {
 
                   )}
 
-                  <TouchableOpacity onPress={commander} activeOpacity={0.9}>
+                  <TouchableOpacity onPress={restoreError ? () => setRestoreAttempt(v => v + 1) : commander} disabled={checkingCourse} activeOpacity={0.9}>
 
                     <LinearGradient colors={['#FF6B35', '#FF8E53', '#ea580c']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.cta}>
 

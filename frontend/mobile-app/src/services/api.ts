@@ -62,6 +62,7 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
   _sentAccessToken?: string;
   _sentUserId?: string;
+  _sentEpoch?: number;
 };
 
 type RefreshTokenResponse = {
@@ -103,7 +104,7 @@ function isExternalUrl(url?: string): boolean {
 }
 
 // Une seule demande de renouvellement en cours pour toutes les requêtes.
-let refreshPromise: Promise<string> | null = null;
+let refreshPromise: { epoch: number; promise: Promise<string> } | null = null;
 
 // ============================================================
 // 4. RENOUVELLEMENT DU TOKEN
@@ -146,6 +147,7 @@ async function renewAccessToken(): Promise<string> {
     // Ne surtout pas réactiver l'ancienne session dans ce cas.
     const current = useAuthStore.getState();
     if (
+      current.sessionEpoch !== stateBefore.sessionEpoch ||
       current.user?.id !== userId ||
       current.refreshToken !== oldRefreshToken
     ) {
@@ -164,6 +166,7 @@ async function renewAccessToken(): Promise<string> {
       if (status === 400 || status === 401 || status === 403) {
         const current = useAuthStore.getState();
         if (
+          current.sessionEpoch === stateBefore.sessionEpoch &&
           current.user?.id === userId &&
           current.refreshToken === oldRefreshToken
         ) {
@@ -186,7 +189,8 @@ async function renewAccessToken(): Promise<string> {
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const request = config as RetryableRequestConfig;
-    const { accessToken, user } = useAuthStore.getState();
+    const { accessToken, user, sessionEpoch } = useAuthStore.getState();
+    if (request._retry && request._sentEpoch !== sessionEpoch) throw new Error('Session modifiée.');
 
     if (isAuthEndpoint(request.url) || isExternalUrl(request.url)) {
       delete request.headers.Authorization;
@@ -199,6 +203,7 @@ api.interceptors.request.use(
       request.headers.Authorization = `Bearer ${accessToken}`;
       request._sentAccessToken = accessToken;
       request._sentUserId = user?.id;
+      request._sentEpoch = sessionEpoch;
     } else {
       delete request.headers.Authorization;
       request._sentAccessToken = undefined;
@@ -235,7 +240,7 @@ api.interceptors.response.use(
         !isAuthEndpoint(request.url) && !isExternalUrl(request.url) &&
         error.response?.data?.code === 'MESSAY_STAGING_ACCOUNT_DENIED') {
       const current = useAuthStore.getState();
-      if (current.user?.id === request._sentUserId && current.accessToken === request._sentAccessToken) {
+      if (current.sessionEpoch === request._sentEpoch && current.user?.id === request._sentUserId && current.accessToken === request._sentAccessToken) {
         await current.logout();
       }
       return Promise.reject(error);
@@ -255,7 +260,7 @@ api.interceptors.response.use(
     // Une réponse tardive ne peut pas être rejouée avec le compte
     // d'un autre utilisateur si celui-ci s'est connecté entre-temps.
     const current = useAuthStore.getState();
-    if (!current.user || current.user.id !== request._sentUserId) {
+    if (!current.user || current.sessionEpoch !== request._sentEpoch || current.user.id !== request._sentUserId) {
       return Promise.reject(error);
     }
 
@@ -269,14 +274,14 @@ api.interceptors.response.use(
         return api(request);
       }
 
-      if (!refreshPromise) {
-        refreshPromise = renewAccessToken().finally(() => {
-          refreshPromise = null;
-        });
+      if (!refreshPromise || refreshPromise.epoch !== current.sessionEpoch) {
+        const entry = { epoch: current.sessionEpoch, promise: renewAccessToken() };
+        refreshPromise = entry;
+        void entry.promise.finally(() => { if (refreshPromise === entry) refreshPromise = null; }).catch(() => undefined);
       }
 
-      await refreshPromise;
-      if (useAuthStore.getState().user?.id !== request._sentUserId || !useAuthStore.getState().accessToken) {
+      await refreshPromise.promise;
+      if (useAuthStore.getState().sessionEpoch !== request._sentEpoch || useAuthStore.getState().user?.id !== request._sentUserId || !useAuthStore.getState().accessToken) {
         return Promise.reject(error);
       }
 

@@ -125,6 +125,7 @@ export const roadRouteService = {
       signal?.aborted ||
       !current.isAuthenticated ||
       !current.accessToken ||
+      current.sessionEpoch !== session.sessionEpoch ||
       current.user?.id !== userId ||
       current.user?.role !== session.user?.role
     ) {

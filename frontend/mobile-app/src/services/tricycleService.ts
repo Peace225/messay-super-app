@@ -182,68 +182,8 @@ class TricycleServiceManager {
   }
 
   async findNearby(latitude: number, longitude: number): Promise<Tricycle[]> {
-    try {
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
-      // Chauffeurs réels Abidjan avec positions variées
-      return [
-        {
-          id: 'tri_001',
-          latitude: latitude + 0.002,
-          longitude: longitude + 0.001,
-          driverName: 'Moussa Diabaté',
-          rating: 4.8,
-          distance: 0.3,
-          eta: 2,
-          price: 500,
-          vehicle: 'TVS King',
-          plate: 'AB 1234 CI',
-          phone: '+2250701234567',
-        },
-        {
-          id: 'tri_002',
-          latitude: latitude - 0.0015,
-          longitude: longitude + 0.002,
-          driverName: 'Awa Koné',
-          rating: 4.9,
-          distance: 0.5,
-          eta: 3,
-          price: 500,
-          vehicle: 'Bajaj RE',
-          plate: 'AB 5678 CI',
-          phone: '+2250702345678',
-        },
-        {
-          id: 'tri_003',
-          latitude: latitude + 0.001,
-          longitude: longitude - 0.002,
-          driverName: 'Ibrahim Traoré',
-          rating: 4.7,
-          distance: 0.7,
-          eta: 4,
-          price: 500,
-          vehicle: 'TVS King',
-          plate: 'AB 9012 CI',
-          phone: '+2250703456789',
-        },
-        {
-          id: 'tri_004',
-          latitude: latitude - 0.002,
-          longitude: longitude - 0.001,
-          driverName: 'Kouadio Kouamé',
-          rating: 4.6,
-          distance: 0.9,
-          eta: 5,
-          price: 500,
-          vehicle: 'Piaggio Ape',
-          plate: 'AB 3456 CI',
-          phone: '+2250704567890',
-        },
-      ];
-    } catch (error) {
-      console.error('Erreur findNearby:', error);
-      return [];
-    }
+    void latitude; void longitude;
+    throw new Error('Recherche de proximité non certifiée. Utilisez la réservation MESSAY.');
   }
 
   async requestRide(_tricycleId: string, _destination?: unknown) {

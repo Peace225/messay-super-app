@@ -1,0 +1,166 @@
+name: MESSAY - APK STAGING APPETIZE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/messay-portail-juridique-20261217
+    paths:
+      - .github/workflows/messay-appetize-apk.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    defaults:
+      run:
+        working-directory: frontend/mobile-app
+
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_API_URL: https://messay-api-staging.onrender.com/api
+      EXPO_PUBLIC_MESSAY_TARGET_ENV: staging
+      CI: "1"
+
+    steps:
+      - name: Recuperer le code MESSAY
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Installer Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Installer le NDK Android
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          NDK_VERSION="27.1.12297006"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          test -n "$SDK_ROOT"
+          test -d "$SDK_ROOT"
+
+          echo "===== ESPACE DISQUE ====="
+          df -h
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          test -x "$SDKMANAGER"
+
+          echo "SDK_ROOT=$SDK_ROOT"
+          echo "SDKMANAGER=$SDKMANAGER"
+          echo "NDK_VERSION=$NDK_VERSION"
+
+          echo "===== LICENCES ANDROID ====="
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
+          set -o pipefail
+
+          echo "===== INSTALLATION NDK ====="
+
+          for attempt in 1 2 3; do
+            echo "Tentative $attempt sur 3"
+
+            if "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;$NDK_VERSION"; then
+              break
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Installation NDK impossible"
+              exit 1
+            fi
+
+            sleep 20
+          done
+
+          echo "===== VERIFICATION NDK ====="
+
+          NDK_DIR="$SDK_ROOT/ndk/$NDK_VERSION"
+
+          test -f "$NDK_DIR/source.properties"
+          test -f "$NDK_DIR/ndk-build"
+
+          cat "$NDK_DIR/source.properties"
+
+          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27[.]1[.]12297006[[:space:]]*$'             "$NDK_DIR/source.properties"
+
+          echo "NDK_INSTALLATION=OK"
+
+      - name: Configurer Expo EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Verifier les prerequis
+        run: |
+          test -n "$EXPO_TOKEN"
+          test -f eas.json
+          test -f google-services.json
+          test -f package-lock.json
+          echo "ENVIRONNEMENT=STAGING"
+
+      - name: Installer les dependances
+        run: npm ci
+
+      - name: Tester GPS navigation et sessions JWT
+        run: node --test scripts/tricycle-background-gps.test.cjs scripts/road-route-service.test.cjs scripts/conducteur-road-route.test.cjs scripts/messay-session-jwt.test.cjs
+
+      - name: Valider TypeScript
+        run: npx --no-install tsc --noEmit
+
+      - name: Certifier Google Maps Preview V16
+        run: |
+          eas env:exec preview 'node -e "
+          const crypto = require(\"crypto\");
+          const key = (process.env.GOOGLE_MAPS_ANDROID_API_KEY || \"\").trim();
+          const expected = \"073f4dd72aad8c3df46f258bbd160e574d324f1a04addfe65c7bef54fed3c6aa\";
+          const actual = crypto.createHash(\"sha256\").update(key).digest(\"hex\");
+          const validKey = key.startsWith(\"AIza\") && actual === expected;
+          const validApi = process.env.EXPO_PUBLIC_API_URL === \"https://messay-api-staging.onrender.com/api\";
+          const validEnv = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === \"staging\";
+          console.log(\"GOOGLE_MAPS_CERTIFIED:\", validKey);
+          console.log(\"STAGING_API_CERTIFIED:\", validApi);
+          console.log(\"STAGING_ENV_CERTIFIED:\", validEnv);
+          if (!validKey || !validApi || !validEnv) process.exit(1);
+          console.log(\"V16_PREBUILD_CERTIFICATION=OK\");
+          "'
+
+      - name: Generer le APK signe
+        run: |
+          eas build \
+            --platform android \
+            --profile staging-apk \
+            --local \
+            --non-interactive \
+            --output "$GITHUB_WORKSPACE/MESSAY-STAGING-APPETIZE.apk"
+
+      - name: Verifier le APK
+        run: |
+          test -s "$GITHUB_WORKSPACE/MESSAY-STAGING-APPETIZE.apk"
+          echo "APK_GENERE=OK"
+
+      - name: Conserver le APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MESSAY-STAGING-APPETIZE
+          path: MESSAY-STAGING-APPETIZE.apk
+          retention-days: 7
+          if-no-files-found: error

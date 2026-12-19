@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   Animated,
   Image,
@@ -28,6 +29,8 @@ import {
   conducteurDisponibiliteService,
   type DisponibiliteConducteur,
 } from '../services/conducteurDisponibiliteService';
+
+import ConducteurRadarMap from '../components/ConducteurRadarMap';
 
 type Tab = 'ACTIVE' | 'HISTORY' | 'PAYMENTS';
 type Action = 'accepter' | 'demarrer' | 'terminer';
@@ -79,6 +82,7 @@ export default function ConducteurCoursesScreen() {
   const { user, logout, isAuthenticated, isLoading: authLoading, accessToken } = useAuthStore();
   const [activeTab, setActiveTab] = useState<Tab>('ACTIVE');
   const [courses, setCourses] = useState<Course[]>([]);
+  const [gps, setGps] = useState<{ userId: string; courseId: string; driverId: string; latitude: number; longitude: number } | null>(null);
   const [stats, setStats] = useState<WeeklyStats | null>(null);
   const [disponibilite, setDisponibilite] = useState<DisponibiliteConducteur | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,11 +100,11 @@ export default function ConducteurCoursesScreen() {
 
   const isDriver = isAuthenticated && user?.role === 'CONDUCTEUR';
   const isBusy = disponibilite?.statut === 'EN_COURSE' || courses.some(
-    c => !!c.conducteurId && (c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS'),
+    c => !!disponibilite?.conducteurId && c.conducteurId === disponibilite.conducteurId && (c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS'),
   );
   const isOnline = disponibilite?.isOnline === true && disponibilite.isVerified && !isBusy;
   const gpsActiveCourseId = courses.find(c =>
-    !!c.conducteurId &&
+    !!disponibilite?.conducteurId && c.conducteurId === disponibilite.conducteurId &&
     (c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS')
   )?.id ?? null;
 
@@ -108,22 +112,22 @@ export default function ConducteurCoursesScreen() {
   const loadDashboard = useCallback(async (pullToRefresh = false): Promise<void> => {
     if (!isAuthenticated || user?.role !== 'CONDUCTEUR') return;
     const requestId = ++requestIdRef.current;
+    const current = () => mountedRef.current && requestId === requestIdRef.current && useAuthStore.getState().user?.id === user?.id && useAuthStore.getState().isAuthenticated;
     if (pullToRefresh) setRefreshing(true);
 
     try {
-      const [status, mine, weekly] = await Promise.all([
+      const [status, allMine] = await Promise.all([
         conducteurDisponibiliteService.get(),
         courseService.getConducteurCourses(),
-        courseService.getWeeklyStats(),
       ]);
 
+      const mine = allMine.filter(c => c.conducteurId === status.conducteurId);
       const hasActiveRide = mine.some(
         c => c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS'
       );
 
       // Ignorer une réponse ancienne avant toute action GPS.
-      if (!mountedRef.current ||
-          requestId !== requestIdRef.current) return;
+      if (!current()) return;
 
       // Réconciliation avec le serveur.
       if (!hasActiveRide) {
@@ -132,19 +136,25 @@ export default function ConducteurCoursesScreen() {
       const canSeeAvailable = status.isOnline && status.isVerified && !hasActiveRide;
       const available = canSeeAvailable ? await courseService.getAvailableCourses() : [];
 
-      if (!mountedRef.current || requestId !== requestIdRef.current) return;
+      if (!current()) return;
       const mineIds = new Set(mine.map(c => c.id));
       setCourses([
         ...mine,
         ...available.filter(c => c.statut === 'EN_ATTENTE' && !mineIds.has(c.id)),
       ]);
       setDisponibilite(status);
-      setStats(weekly);
+      void courseService.getWeeklyStats().then(weekly => {
+        if (mountedRef.current && requestId === requestIdRef.current && useAuthStore.getState().user?.id === user?.id) setStats(weekly);
+      }).catch(() => {
+        if (mountedRef.current && requestId === requestIdRef.current) setStats(null);
+      });
       setError(null);
     } catch (err) {
-      if (!mountedRef.current || requestId !== requestIdRef.current) return;
+      if (!current()) return;
       // Ne jamais afficher « En ligne » sur la base d'un état local périmé.
       setDisponibilite(null);
+      setCourses([]);
+      setGps(null);
       setError(getErrorMessage(err));
     } finally {
       if (mountedRef.current && requestId === requestIdRef.current) {
@@ -152,10 +162,14 @@ export default function ConducteurCoursesScreen() {
         setRefreshing(false);
       }
     }
-  }, [isAuthenticated, user?.role]);
+  }, [isAuthenticated, user?.role, user?.id]);
 
   useEffect(() => {
     mountedRef.current = true;
+    setCourses([]);
+    setDisponibilite(null);
+    setGps(null);
+    setStats(null);
     if (!authLoading && isDriver) {
       void loadDashboard();
       Animated.timing(fadeAnim, {
@@ -213,6 +227,126 @@ export default function ConducteurCoursesScreen() {
       socket.disconnect();
     };
   }, [isDriver, accessToken, loadDashboard]);
+
+  // MESSAY_RADAR_LIVE_GPS
+  // Lecture uniquement : le service GPS natif reste
+  // le seul producteur des positions du conducteur.
+  useEffect(() => {
+    if (
+      !isDriver ||
+      !accessToken ||
+      !user?.id ||
+      !gpsActiveCourseId ||
+      activeTab !== 'ACTIVE' ||
+      error
+    ) return;
+
+    const courseId = gpsActiveCourseId;
+    const driverId = disponibilite?.conducteurId;
+    const userId = user.id;
+    if (!driverId) return;
+    setGps(null);
+    const sameSession = () => useAuthStore.getState().isAuthenticated && useAuthStore.getState().user?.id === userId && useAuthStore.getState().user?.role === "CONDUCTEUR";
+    const socket = gpsSocketRef.current;
+
+    let alive = true;
+    let inFlight = false;
+    let lastGpsReadAt = 0;
+
+    const refreshPosition = async () => {
+      if (!alive || inFlight || !sameSession() || AppState.currentState !== 'active') return;
+
+      const now = Date.now();
+
+      if (now - lastGpsReadAt < 5000) return;
+
+      lastGpsReadAt = now;
+      inFlight = true;
+
+      try {
+        const result = await courseService.getCourseById(courseId);
+
+        if (!alive || !sameSession()) return;
+        if (result.id !== courseId || result.conducteurId !== driverId) { setGps(null); return; }
+
+        if (
+          result.statut !== 'ACCEPTEE' &&
+          result.statut !== 'EN_COURS'
+        ) {
+          setGps(null);
+          void loadDashboard();
+          return;
+        }
+
+        const lat = result.positionLiveLatitude;
+        const lng = result.positionLiveLongitude;
+
+        const valid =
+          typeof lat === 'number' &&
+          typeof lng === 'number' &&
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          Math.abs(lat) <= 90 &&
+          Math.abs(lng) <= 180;
+
+        setGps(valid ? { userId, courseId, driverId, latitude: lat, longitude: lng } : null);
+      } catch {
+        if (alive && sameSession()) setGps(null);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const joinCourse = () => {
+      socket?.emit('join-course', { courseId });
+      void refreshPosition();
+    };
+
+    const onLocation = (event: unknown) => {
+      if (!event || typeof event !== 'object') return;
+
+      const payload = event as Record<string, unknown>;
+
+      if (payload.courseId !== courseId) return;
+
+      void refreshPosition();
+    };
+
+    socket?.on('connect', joinCourse);
+    socket?.on('driver_location', onLocation);
+
+    if (socket?.connected) {
+      joinCourse();
+    } else {
+      void refreshPosition();
+    }
+
+    // Secours en cas de perte des événements Socket.IO.
+    const timer = setInterval(() => {
+      void refreshPosition();
+    }, 10000);
+
+    return () => {
+      alive = false;
+      clearInterval(timer);
+
+      socket?.off('connect', joinCourse);
+      socket?.off('driver_location', onLocation);
+
+      if (socket?.connected) {
+        socket.emit('leave-course', { courseId });
+      }
+    };
+  }, [
+    isDriver,
+    accessToken,
+    user?.id,
+    gpsActiveCourseId,
+    disponibilite?.conducteurId,
+    activeTab,
+    error,
+    loadDashboard,
+  ]);
 
   // GPS natif Android : indépendant du cycle de vie de cet écran.
   useEffect(() => {
@@ -284,9 +418,7 @@ export default function ConducteurCoursesScreen() {
           await stopTricycleBackgroundGps();
         }
       await loadDashboard();
-      Alert.alert('Succès', action === 'accepter'
-        ? 'Course acceptée.'
-        : action === 'demarrer' ? 'Course démarrée.' : 'Course terminée.');
+      if (action === 'terminer') Alert.alert('Succès', 'Course terminée.');
     } catch (err) {
       Alert.alert('Action impossible', getErrorMessage(err));
       await loadDashboard();
@@ -314,6 +446,7 @@ export default function ConducteurCoursesScreen() {
   };
 
   const visibleCourses = useMemo(() => {
+    if (error || !disponibilite) return [];
     if (activeTab === 'ACTIVE') {
       return courses.filter(c =>
         c.statut === 'ACCEPTEE' || c.statut === 'EN_COURS' ||
@@ -322,7 +455,7 @@ export default function ConducteurCoursesScreen() {
     }
     if (activeTab === 'HISTORY') return courses.filter(c => c.statut === 'TERMINEE' || c.statut === 'ANNULEE');
     return [];
-  }, [activeTab, courses, isOnline]);
+  }, [activeTab, courses, isOnline, error, disponibilite]);
 
   const renderCourse = ({ item }: { item: Course }) => {
     const action: Action | null = item.statut === 'EN_ATTENTE' ? 'accepter'
@@ -472,14 +605,14 @@ export default function ConducteurCoursesScreen() {
           <View style={styles.revenueCard}>
             <Ionicons name="cash" size={35} color="#10B981" />
             <Text style={styles.revenueTitle}>Montant des courses (semaine)</Text>
-            <Text style={styles.revenueAmount}>{formatMoney(stats?.totalRevenus ?? 0)}</Text>
+            <Text style={styles.revenueAmount}>{stats ? formatMoney(stats.totalRevenus) : 'Indisponible'}</Text>
             <Text style={styles.revenueHint}>Montant des courses terminées, pas nécessairement encaissé.</Text>
           </View>
           <View style={styles.statsRow}>
             <View style={styles.statBox}>
               <Ionicons name="checkmark-circle-outline" size={24} color="#3B82F6" />
               <Text style={styles.statLabel}>Courses terminées</Text>
-              <Text style={styles.statValue}>{stats?.totalCourses ?? 0}</Text>
+              <Text style={styles.statValue}>{stats?.totalCourses ?? '—'}</Text>
             </View>
             <View style={styles.statBox}>
               <Ionicons name="star-outline" size={24} color="#F59E0B" />
@@ -498,6 +631,11 @@ export default function ConducteurCoursesScreen() {
         <Animated.FlatList
           style={{ opacity: fadeAnim }}
           data={visibleCourses}
+          ListHeaderComponent={
+            activeTab === 'ACTIVE' && isDriver && disponibilite && !error ? (
+              <ConducteurRadarMap key={user?.id} courses={visibleCourses} driverId={disponibilite.conducteurId} position={gps && gps.userId === user?.id && gps.courseId === gpsActiveCourseId && gps.driverId === disponibilite.conducteurId ? gps : null} />
+            ) : undefined
+          }
           renderItem={renderCourse}
           keyExtractor={item => item.id}
           contentContainerStyle={styles.list}

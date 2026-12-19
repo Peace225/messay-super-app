@@ -100,6 +100,12 @@ if (messayStaging) {
       req.method === 'POST' &&
       /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/location$/i.test(req.path);
 
+    // MESSAY STAGING : calcul routier authentifie uniquement.
+    const allowedStagingRouting =
+      process.env.MESSAY_STAGING_ROUTING_ENABLED === 'true' &&
+      req.method === 'POST' &&
+      req.path === '/api/itineraires/route';
+
     const allowedStagingTricycleRead =
       process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED === 'true' &&
       req.method === 'GET' &&
@@ -129,6 +135,7 @@ if (messayStaging) {
       allowedStagingTricycleCourse ||
       allowedStagingTricycleGpsHttp ||
       allowedStagingTricycleAvailability ||
+      allowedStagingRouting ||
       allowedStagingTricycleRead ||
       allowedDemoRoute ||
       allowedStagingPassengerAuth ||
@@ -566,6 +573,17 @@ if (messayStaging) {
 app.use('/api/push', pushDevicesRouter);
 // Routes principales du backend.
 app.use('/api/admin/companies', adminCompaniesRouter);
+// MESSAY : routeur routier exclusivement STAGING.
+if (
+  messayStaging &&
+  process.env.MESSAY_STAGING_ROUTING_ENABLED === 'true'
+) {
+  const itinerairesRouter =
+    require('./routes/itineraires.routes').default;
+
+  app.use('/api/itineraires', itinerairesRouter);
+}
+
 app.use('/api', routes);
 
 // ============================================================

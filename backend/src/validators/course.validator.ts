@@ -8,6 +8,12 @@ export const createCourseSchema = z.object({
   destinationLongitude: z.number().min(-180).max(180),
   destinationAdresse: z.string().min(1),
   partageTrajet: z.boolean().optional(),
+  baggageSize: z.enum([
+    'AUCUN',
+    'PETIT',
+    'MOYEN',
+    'GRAND',
+  ]).optional(),
 });
 
 export const updateCourseStatusSchema = z.object({

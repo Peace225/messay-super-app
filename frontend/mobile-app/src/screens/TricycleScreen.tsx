@@ -1,3 +1,5 @@
+import { calculateTricyclePrice, BAGGAGE_SUPPLEMENTS, TRICYCLE_BASE_PRICE, type BaggageSize } from '../services/tricyclePricing';
+
 import React, { useEffect, useRef, useState } from 'react';
 
 import {
@@ -323,7 +325,9 @@ export default function TricyclePremium() {
   const liveOpacity = useRef(new Animated.Value(0.45)).current;
 
   // Montant client non fixé : le backend calcule et valide le tarif.
-  const prix = 0;
+  const [baggageSize, setBaggageSize] = useState<BaggageSize>('AUCUN');
+  const fixedPricingEnabled = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging';
+  const prix = fixedPricingEnabled ? calculateTricyclePrice(baggageSize) : 0;
 
   const driverDistance = state === 'accepte' ? roadRoute?.distanceMeters ?? null : null;
 
@@ -857,6 +861,7 @@ export default function TricyclePremium() {
         departAdresse: pickup.trim() || 'Position GPS',
         destinationLatitude: destCoords.latitude, destinationLongitude: destCoords.longitude,
         destinationAdresse: dest.trim(),
+        ...(fixedPricingEnabled ? { baggageSize } : {}),
       });
       if (!currentPassenger(owner)) return;
       if (!course.id || course.userId !== owner) throw new Error('Réponse de course invalide.');
@@ -1273,13 +1278,51 @@ export default function TricyclePremium() {
 
                   )}
 
-                  <TouchableOpacity onPress={restoreError ? () => setRestoreAttempt(v => v + 1) : commander} disabled={checkingCourse} activeOpacity={0.9}>
+                  {fixedPricingEnabled && service !== 'colis' && (
+          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#F1E4DE' }}>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: '#1F2937', marginBottom: 10 }}>Voyagez-vous avec un bagage ?</Text>
+            {([
+              ['AUCUN', 'Sans bagage'],
+              ['PETIT', 'Petit bagage'],
+              ['MOYEN', 'Bagage moyen'],
+              ['GRAND', 'Grand bagage'],
+            ] as const).map(([category, label]) => {
+              const selected = baggageSize === category;
+              return (
+                <TouchableOpacity key={category}
+                  disabled={checkingCourse || restoreError}
+                  onPress={() => setBaggageSize(category)}
+                  accessibilityRole="radio" accessibilityState={{ selected }}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: selected ? '#E95320' : '#E5E7EB', backgroundColor: selected ? '#FFF4EE' : '#FFFFFF', marginBottom: 7 }}>
+                  <Text style={{ color: selected ? '#E95320' : '#334155', fontWeight: selected ? '700' : '500' }}>{label}</Text>
+                  <Text style={{ color: '#475569', fontWeight: '600' }}>+{BAGGAGE_SUPPLEMENTS[category]} F</Text>
+                </TouchableOpacity>
+              );
+            })}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
+              <Text style={{ color: '#64748B' }}>Transport</Text>
+              <Text style={{ color: '#334155' }}>{TRICYCLE_BASE_PRICE} FCFA</Text>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
+              <Text style={{ color: '#64748B' }}>Supplément bagage</Text>
+              <Text style={{ color: '#334155' }}>{BAGGAGE_SUPPLEMENTS[baggageSize]} FCFA</Text>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: '#F1E4DE', paddingTop: 12, marginTop: 12 }}>
+              <Text style={{ fontWeight: '700', color: '#1F2937' }}>Total estimé</Text>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: '#E95320' }}>{prix} FCFA</Text>
+            </View>
+            <Text style={{ fontSize: 11, color: '#64748B', marginTop: 6 }}>Tarif fixe, indépendant de la distance.</Text>
+          </View>
+        )}
+        <TouchableOpacity onPress={restoreError ? () => setRestoreAttempt(v => v + 1) : commander} disabled={checkingCourse} activeOpacity={0.9}>
 
                     <LinearGradient colors={['#FF6B35', '#FF8E53', '#ea580c']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.cta}>
 
                       <Animated.View style={[s.shine, { transform: [{ translateX: shineX }] }]} />
 
-                      <Text style={s.ctaTxt}>Commander </Text>
+                      <Text style={s.ctaTxt}>
+          {restoreError ? 'Vérifier mes courses' : fixedPricingEnabled && service !== 'colis' ? `Commander - ${prix} FCFA` : 'Commander'}
+        </Text>
 
                       <Ionicons name="arrow-forward" size={20} color="#fff" />
 

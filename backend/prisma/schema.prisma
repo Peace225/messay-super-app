@@ -257,6 +257,9 @@ model Course {
   dureeEstimee Int
   duree Int?
   prix Float
+  baggageSize String?
+  basePrice Int?
+  baggageSupplement Int?
   estimatedPrice Float?
   prixFinal Float?
   type String @default("STANDARD")

@@ -1,4 +1,10 @@
 import prisma from '../config/database';
+import {
+  calculateTricyclePrice,
+  TRICYCLE_BASE_PRICE,
+  BAGGAGE_SUPPLEMENTS,
+  isBaggageSize,
+} from '../utils/tricyclePricing';
 import { calculateDistance, calculateCoursePrice, estimateDuration } from '../utils/distance';
 import { CreateCourseInput } from '../validators/course.validator';
 
@@ -130,9 +136,37 @@ export class CourseService {
     );
     if (!Number.isFinite(distance) || distance <= 0) throw new CourseError('Départ et destination invalides');
     const dureeEstimee = estimateDuration(distance);
-    const tarif = await prisma.tarifCourse.findFirst({ where: { isActif: true }, orderBy: { createdAt: 'desc' } });
-    if (!tarif) throw new CourseError('Aucun tarif actif configuré', 503);
-    const prix = calculateCoursePrice(distance, dureeEstimee, tarif);
+    let prix: number;
+
+    if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
+      if (!isBaggageSize(data.baggageSize)) {
+        throw new CourseError(
+          'Categorie de bagage obligatoire ou invalide',
+          400
+        );
+      }
+
+      prix = calculateTricyclePrice(data.baggageSize);
+    } else {
+      // Production : comportement historique conserve.
+      const tarif = await prisma.tarifCourse.findFirst({
+        where: { isActif: true },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      if (!tarif) {
+        throw new CourseError(
+          'Aucun tarif actif configuré',
+          503
+        );
+      }
+
+      prix = calculateCoursePrice(
+        distance,
+        dureeEstimee,
+        tarif
+      );
+    }
     if (!Number.isFinite(prix) || prix < 0) throw new CourseError('Calcul du tarif invalide');
 
     const insertCourse = (db: Pick<typeof prisma, 'course'>) => db.course.create({
@@ -148,6 +182,15 @@ export class CourseService {
         distance,
         dureeEstimee,
         prix,
+        ...(process.env.MESSAY_DEPLOY_ENV === 'staging'
+          && isBaggageSize(data.baggageSize)
+          ? {
+              baggageSize: data.baggageSize,
+              basePrice: TRICYCLE_BASE_PRICE,
+              baggageSupplement:
+                BAGGAGE_SUPPLEMENTS[data.baggageSize],
+            }
+          : {}),
         statut: 'EN_ATTENTE',
       },
       include: COURSE_INCLUDE,
@@ -248,9 +291,115 @@ export class CourseService {
     const conducteur = await this.getVerifiedConducteur(userId);
     return prisma.$transaction(async (tx) => {
       const now = new Date();
+
+      const staging =
+        process.env.MESSAY_DEPLOY_ENV === 'staging';
+
+      let fixedFinalPrice: number | undefined;
+
+      let pricingGuard = {};
+
+      if (staging) {
+        const passengerId =
+          process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
+
+        const driverId =
+          process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
+
+        if (
+          process.env.MESSAY_STAGING_TRICYCLE_COURSES_ENABLED !== 'true' ||
+          !passengerId ||
+          !driverId ||
+          passengerId === driverId ||
+          userId !== driverId
+        ) {
+          throw new CourseError(
+            'Finalisation STAGING non autorisee',
+            403
+          );
+        }
+
+        const current = await tx.course.findFirst({
+          where: {
+            id: courseId,
+            conducteurId: conducteur.id,
+            userId: passengerId,
+            statut: 'EN_COURS',
+            departAdresse: {
+              startsWith: STAGING_TRICYCLE_MARKER,
+            },
+          },
+          select: {
+            userId: true,
+            departAdresse: true,
+            baggageSize: true,
+            basePrice: true,
+            baggageSupplement: true,
+            prix: true,
+            prixFinal: true,
+          },
+        });
+
+        if (!current) {
+          throw new CourseError(
+            'Course TEST non attribuee ou non demarree',
+            409
+          );
+        }
+
+        if (!isBaggageSize(current.baggageSize)) {
+          throw new CourseError(
+            'Categorie de bagage incoherente',
+            409
+          );
+        }
+
+        const expected =
+          calculateTricyclePrice(current.baggageSize);
+
+        if (
+          current.basePrice !== TRICYCLE_BASE_PRICE ||
+          current.baggageSupplement !==
+            BAGGAGE_SUPPLEMENTS[current.baggageSize] ||
+          current.prix !== expected ||
+          (
+            current.prixFinal !== null &&
+            current.prixFinal !== expected
+          )
+        ) {
+          throw new CourseError(
+            'Integrite tarifaire non respectee',
+            409
+          );
+        }
+
+        fixedFinalPrice = expected;
+
+        pricingGuard = {
+          userId: current.userId,
+          departAdresse: current.departAdresse,
+          baggageSize: current.baggageSize,
+          basePrice: current.basePrice,
+          baggageSupplement: current.baggageSupplement,
+          prix: current.prix,
+          prixFinal: current.prixFinal,
+        };
+      }
+
       const done = await tx.course.updateMany({
-        where: { id: courseId, conducteurId: conducteur.id, statut: 'EN_COURS' },
-        data: { statut: 'TERMINEE', heureFin: now },
+        where: {
+          id: courseId,
+          conducteurId: conducteur.id,
+          statut: 'EN_COURS',
+          ...pricingGuard,
+        },
+        data: {
+          statut: 'TERMINEE',
+          heureFin: now,
+          ...(fixedFinalPrice !== undefined
+            ? { prixFinal: fixedFinalPrice }
+            : {}),
+        },
       });
       if (done.count !== 1) throw new CourseError('Course non attribuée ou non démarrée', 409);
       await tx.conducteur.update({

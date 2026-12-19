@@ -108,7 +108,30 @@ function fixture(options = {}) {
 
   const mod = { exports: {} };
 
+  const pricingSource = fs.readFileSync(
+    path.join(__dirname, '../src/utils/tricyclePricing.ts'),
+    'utf8'
+  );
+
+  const pricingCode = ts.transpileModule(pricingSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022
+    }
+  }).outputText;
+
+  const pricingModule = { exports: {} };
+
+  new Function('module', 'exports', pricingCode)(
+    pricingModule,
+    pricingModule.exports
+  );
+
   function mockedRequire(name) {
+    if (name === '../utils/tricyclePricing') {
+      return pricingModule.exports;
+    }
+
     if (name === '../config/database') {
       return { __esModule: true, default: prisma };
     }

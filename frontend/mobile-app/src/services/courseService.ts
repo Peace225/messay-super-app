@@ -1,3 +1,5 @@
+import type { BaggageSize } from './tricyclePricing';
+
 
 import api from './api';
 
@@ -9,6 +11,7 @@ export type CourseStatus =
   | 'ANNULEE';
 
 export interface CreateCourseData {
+  baggageSize?: BaggageSize;
   departLatitude: number;
   departLongitude: number;
   departAdresse: string;
@@ -19,6 +22,9 @@ export interface CreateCourseData {
 }
 
 export interface Course {
+  baggageSize?: BaggageSize | null;
+  basePrice?: number | null;
+  baggageSupplement?: number | null;
   id: string;
   userId: string;
   conducteurId: string | null;

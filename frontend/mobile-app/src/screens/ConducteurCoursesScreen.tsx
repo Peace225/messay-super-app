@@ -629,7 +629,11 @@ export default function ConducteurCoursesScreen() {
         </View>
       ) : (
         <Animated.FlatList
-          style={{ opacity: fadeAnim }}
+          style={{ flex: 1, opacity: fadeAnim }}
+          scrollEnabled={true}
+          nestedScrollEnabled={true}
+          showsVerticalScrollIndicator={true}
+          removeClippedSubviews={false}
           data={visibleCourses}
           ListHeaderComponent={
             activeTab === 'ACTIVE' && isDriver && disponibilite && !error ? (
@@ -686,7 +690,7 @@ const styles = StyleSheet.create({
   tabActive: { backgroundColor: 'rgba(255, 107, 53, 0.1)' },
   tabLabel: { fontSize: 11, color: '#94A3B8', marginTop: 4, fontWeight: '700' },
   tabLabelActive: { color: '#FF6B35' },
-  list: { padding: 20, flexGrow: 1 },
+  list: { padding: 16, paddingBottom: 48, flexGrow: 1 },
   card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 15, marginBottom: 15, elevation: 3, shadowColor: '#000000', shadowOpacity: 0.1, shadowRadius: 10 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 15 },
   clientInfo: { flex: 1, paddingRight: 10 },

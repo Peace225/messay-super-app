@@ -167,6 +167,10 @@ export default function ConducteurRadarMap({ courses, driverId, position }: Prop
       </View>
 
       <View style={styles.mapContainer}>
+        <View
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        >
         <MapView
           ref={mapRef}
           provider={
@@ -183,6 +187,12 @@ export default function ConducteurRadarMap({ courses, driverId, position }: Prop
           showsMyLocationButton={false}
           showsUserLocation={false}
           toolbarEnabled={false}
+          scrollEnabled={false}
+          zoomEnabled={false}
+          rotateEnabled={false}
+          pitchEnabled={false}
+          mapType="standard"
+          onMapLoaded={() => setMapReady(true)}
           onMapReady={() => setMapReady(true)}
         >
           {route && <Polyline coordinates={route.coordinates} strokeColor="#2563EB" strokeWidth={5} />}
@@ -203,6 +213,7 @@ export default function ConducteurRadarMap({ courses, driverId, position }: Prop
             />
           )}
         </MapView>
+        </View>
 
         <TouchableOpacity
           style={styles.recenter}
@@ -273,7 +284,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   mapContainer: {
-    height: 270,
+    height: 240,
     backgroundColor: '#E2E8F0',
   },
   recenter: {

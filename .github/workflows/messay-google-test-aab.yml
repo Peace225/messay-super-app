@@ -126,6 +126,23 @@ jobs:
       - name: Valider TypeScript
         run: npx --no-install tsc --noEmit
 
+      - name: Certifier Google Maps Preview V16
+        run: |
+          eas env:exec preview 'node -e "
+          const crypto = require(\"crypto\");
+          const key = (process.env.GOOGLE_MAPS_ANDROID_API_KEY || \"\").trim();
+          const expected = \"073f4dd72aad8c3df46f258bbd160e574d324f1a04addfe65c7bef54fed3c6aa\";
+          const actual = crypto.createHash(\"sha256\").update(key).digest(\"hex\");
+          const validKey = key.startsWith(\"AIza\") && actual === expected;
+          const validApi = process.env.EXPO_PUBLIC_API_URL === \"https://messay-api-staging.onrender.com/api\";
+          const validEnv = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === \"staging\";
+          console.log(\"GOOGLE_MAPS_CERTIFIED:\", validKey);
+          console.log(\"STAGING_API_CERTIFIED:\", validApi);
+          console.log(\"STAGING_ENV_CERTIFIED:\", validEnv);
+          if (!validKey || !validApi || !validEnv) process.exit(1);
+          console.log(\"V16_PREBUILD_CERTIFICATION=OK\");
+          "'
+
       - name: Generer le AAB signe
         run: |
           eas build \

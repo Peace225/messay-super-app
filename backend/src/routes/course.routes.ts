@@ -155,7 +155,35 @@ router.get('/mine/chauffeur', authorize('CHAUFFEUR'), controller.getChauffeurLiv
 
 router.get('/disponibles', authorize('CONDUCTEUR'), controller.getAvailableCourses);
 router.get('/nearby-drivers', authorize('USER', 'ADMIN'), controller.findNearbyDrivers);
-router.get('/weekly-stats', authorize('CONDUCTEUR', 'ADMIN'), controller.getWeeklyStats);
+router.get(
+  '/weekly-stats',
+  authorize('CONDUCTEUR', 'ADMIN'),
+  (req: Request, res: Response, next: NextFunction): void => {
+    if (process.env.MESSAY_DEPLOY_ENV === 'staging') {
+      const driverId =
+        process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
+      const passengerId =
+        process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
+
+      if (
+        process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED !== 'true' ||
+        !driverId ||
+        !passengerId ||
+        driverId === passengerId ||
+        req.user?.role !== 'CONDUCTEUR' ||
+        req.user?.id !== driverId
+      ) {
+        res.status(403).json({
+          code: 'MESSAY_STAGING_STATS_FORBIDDEN'
+        });
+        return;
+      }
+    }
+
+    next();
+  },
+  controller.getWeeklyStats
+);
 
 router.get('/', controller.getUserCourses);
 router.post('/', authorize('USER'), validate(createCourseSchema), controller.createCourse);

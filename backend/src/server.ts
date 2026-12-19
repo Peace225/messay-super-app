@@ -107,6 +107,7 @@ if (messayStaging) {
         '/api/conducteurs/me/disponibilite',
         '/api/courses',
         '/api/courses/mine/conducteur',
+        '/api/courses/weekly-stats',
         '/api/courses/disponibles',
       ].includes(req.path);
 

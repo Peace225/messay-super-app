@@ -57,6 +57,29 @@ export class CourseService {
   async getWeeklyStats(userId: string) {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isBlocked: true } });
     if (!user || user.isBlocked) throw new CourseError('Accès refusé', 403);
+    const staging =
+      process.env.MESSAY_DEPLOY_ENV === 'staging';
+
+    const stagingDriverId =
+      process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
+
+    const stagingPassengerId =
+      process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
+
+    if (staging && (
+      process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED !== 'true' ||
+      !stagingDriverId ||
+      !stagingPassengerId ||
+      stagingDriverId === stagingPassengerId ||
+      user.role !== 'CONDUCTEUR' ||
+      userId !== stagingDriverId
+    )) {
+      throw new CourseError(
+        'Statistiques STAGING non autorisees',
+        403
+      );
+    }
+
     const since = mondayOfCurrentWeek();
 
     if (user.role === 'ADMIN') {
@@ -81,7 +104,15 @@ export class CourseService {
     if (user.role !== 'CONDUCTEUR') throw new CourseError('Accès réservé aux conducteurs', 403);
     const conducteur = await this.getVerifiedConducteur(userId);
     const courses = await prisma.course.findMany({
-      where: { conducteurId: conducteur.id, statut: 'TERMINEE', heureFin: { gte: since } },
+      where: {
+        conducteurId: conducteur.id,
+        statut: 'TERMINEE',
+        heureFin: { gte: since },
+        ...stagingCourseFilter(),
+        ...(staging
+          ? { userId: stagingPassengerId! }
+          : {}),
+      },
       select: { prix: true, prixFinal: true },
     });
     return {

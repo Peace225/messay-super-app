@@ -132,6 +132,15 @@ function fixture(options = {}) {
       return pricingModule.exports;
     }
 
+    if (name === '../config/messayTricycleAccess') {
+      const policy = { exports: {} };
+      const source = fs.readFileSync(path.join(__dirname, '../src/config/messayTricycleAccess.ts'), 'utf8');
+      const code = ts.transpileModule(source, { compilerOptions: {
+        module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
+      }}).outputText;
+      new Function('module', 'exports', 'process', code)(policy, policy.exports, { env });
+      return policy.exports;
+    }
     if (name === '../config/database') {
       return { __esModule: true, default: prisma };
     }

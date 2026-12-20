@@ -1,3 +1,4 @@
+import { multiTricycle, multiActorAllowed } from '../config/messayTricycleAccess';
 import {
   Router,
   type Request,
@@ -7,6 +8,7 @@ import {
 
 import { rateLimit } from 'express-rate-limit';
 
+import prisma from '../config/database';
 import { authenticate } from '../middleware/auth';
 
 import {
@@ -38,11 +40,22 @@ router.use((_req, res, next) => {
 
 router.use(authenticate);
 
-router.use((
+router.use(async (
   req: Request,
   res: Response,
   next: NextFunction
-): void => {
+): Promise<void> => {
+  if (multiTricycle()) {
+    try {
+      if (await multiActorAllowed(prisma, req.user?.id, req.user?.role)) {
+        next();
+      } else {
+        res.status(403).json({ code: 'MESSAY_ROUTING_FORBIDDEN' });
+      }
+    } catch (error) { next(error); }
+    return;
+  }
+
   const passengerId =
     process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
 

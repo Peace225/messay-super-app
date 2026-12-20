@@ -1,3 +1,4 @@
+import { multiTricycle } from '../config/messayTricycleAccess';
 import { Request, Response } from 'express';
 import { CourseError, CourseService } from '../services/course.service';
 import { getIO } from '../server';
@@ -75,8 +76,9 @@ export class CourseController {
         // Ne pas diffuser les adresses, numéros de téléphone ou coordonnées GPS en public.
         // Le radar recharge les détails autorisés via GET /api/courses/disponibles.
         const event = { courseId: course.id };
-        io.emit('new-course-available', event);
-        io.emit('new_course_available', event); // Compatibilité anciennes versions du mobile
+        const radar = multiTricycle() ? io.to('drivers-room') : io;
+        radar.emit('new-course-available', event);
+        radar.emit('new_course_available', event); // Compatibilité anciennes versions du mobile
 
         // IMPORTANT : authentifier et autoriser les accès à admin-room dans server.ts.
         io.to('admin-room').emit('new_notification', {
@@ -131,7 +133,7 @@ export class CourseController {
           },
           message: 'Votre conducteur arrive !',
         });
-        io.emit('course_taken', { courseId: course.id });
+        (multiTricycle() ? io.to('drivers-room') : io).emit('course_taken', { courseId: course.id });
         io.to(`course-${course.id}`).emit('status-changed', {
           courseId: course.id,
           statut: 'ACCEPTEE',
@@ -169,7 +171,7 @@ export class CourseController {
         io.to(`course-${course.id}`).emit('course_cancelled', event);
         io.to(`course-${course.id}`).emit('status-changed', event);
         // Les conducteurs en ligne doivent rafraîchir le radar : aucun détail privé.
-        io.emit('course_taken', { courseId: course.id });
+        (multiTricycle() ? io.to('drivers-room') : io).emit('course_taken', { courseId: course.id });
       });
 
       res.status(200).json({ message: 'Course annulée', course });

@@ -1,4 +1,6 @@
+import { multiTricycle, multiActorAllowed } from '../config/messayTricycleAccess';
 import { Router, Request, Response, NextFunction } from 'express';
+import prisma from '../config/database';
 import { ConducteurController } from '../controllers/conducteur.controller';
 import { authenticate, authorize } from '../middleware/auth';
 import {
@@ -18,6 +20,18 @@ router.use((req: Request, res: Response, next: NextFunction): void => {
   next();
 });
 
+router.use(async (req, res, next) => {
+  if (multiTricycle()) {
+    try {
+      if (!(await multiActorAllowed(prisma, req.user?.id, 'CONDUCTEUR'))) {
+        res.status(403).json({ code: 'MESSAY_STAGING_DRIVER_FORBIDDEN' });
+        return;
+      }
+    } catch (error) { next(error); return; }
+  }
+  next();
+});
+
 // Conducteur connecté. Toujours AVANT /:id.
 router.get('/me/disponibilite', authorize('CONDUCTEUR'), getMyAvailability);
 router.patch(
@@ -28,8 +42,7 @@ router.patch(
       const expectedId = process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
       if (
         process.env.MESSAY_STAGING_TRICYCLE_AVAILABILITY_ENABLED !== 'true' ||
-        !expectedId ||
-        req.user?.id !== expectedId
+        (!multiTricycle() && (!expectedId || req.user?.id !== expectedId))
       ) {
         res.status(403).json({ code: 'MESSAY_STAGING_DRIVER_FORBIDDEN' });
         return;

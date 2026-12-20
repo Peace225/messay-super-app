@@ -1,3 +1,4 @@
+import { multiTricycle, multiActorAllowed, multiCourseWhere, multiDriverIds } from '../config/messayTricycleAccess';
 import prisma from '../config/database';
 import {
   calculateTricyclePrice,
@@ -41,12 +42,15 @@ function mondayOfCurrentWeek(): Date {
 const STAGING_TRICYCLE_MARKER = 'MESSAY-STAGING-TRICYCLE-TEST:';
 
 const stagingCourseFilter = () =>
-  process.env.MESSAY_DEPLOY_ENV === 'staging'
+  multiTricycle() ? multiCourseWhere() : process.env.MESSAY_DEPLOY_ENV === 'staging'
     ? { departAdresse: { startsWith: STAGING_TRICYCLE_MARKER } }
     : {};
 
 export class CourseService {
   private async getVerifiedConducteur(userId: string) {
+    if (multiTricycle() && !(await multiActorAllowed(prisma, userId, 'CONDUCTEUR'))) {
+      throw new CourseError('Conducteur STAGING non autorisé', 403);
+    }
     const conducteur = await prisma.conducteur.findUnique({
       where: { userId },
       include: { user: { select: { nom: true, prenom: true, role: true, isBlocked: true } } },
@@ -74,11 +78,9 @@ export class CourseService {
 
     if (staging && (
       process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED !== 'true' ||
-      !stagingDriverId ||
-      !stagingPassengerId ||
-      stagingDriverId === stagingPassengerId ||
       user.role !== 'CONDUCTEUR' ||
-      userId !== stagingDriverId
+      (!multiTricycle() && (!stagingDriverId || !stagingPassengerId ||
+        stagingDriverId === stagingPassengerId || userId !== stagingDriverId))
     )) {
       throw new CourseError(
         'Statistiques STAGING non autorisees',
@@ -115,7 +117,7 @@ export class CourseService {
         statut: 'TERMINEE',
         heureFin: { gte: since },
         ...stagingCourseFilter(),
-        ...(staging
+        ...(staging && !multiTricycle()
           ? { userId: stagingPassengerId! }
           : {}),
       },
@@ -206,8 +208,8 @@ export class CourseService {
 
     if (
       process.env.MESSAY_STAGING_TRICYCLE_COURSES_ENABLED !== 'true' ||
-      !expectedPassenger ||
-      userId !== expectedPassenger ||
+      (multiTricycle() ? !(await multiActorAllowed(prisma, userId, 'USER')) :
+        (!expectedPassenger || userId !== expectedPassenger)) ||
       !data.departAdresse.startsWith(STAGING_TRICYCLE_MARKER)
     ) {
       throw new CourseError('Course TEST non autorisée', 403);
@@ -244,6 +246,9 @@ export class CourseService {
         );
       }
 
+      if (multiTricycle() && !(await multiActorAllowed(tx, userId, 'USER'))) {
+        throw new CourseError('Passager STAGING non autorisé', 403);
+      }
       return insertCourse(tx);
     }, {
       maxWait: 10000,
@@ -268,7 +273,7 @@ export class CourseService {
       if (lock.count !== 1) throw new CourseError('Conducteur indisponible ou déjà en course', 409);
 
       const accepted = await tx.course.updateMany({
-        where: { id: courseId, statut: 'EN_ATTENTE', conducteurId: null },
+        where: { id: courseId, statut: 'EN_ATTENTE', conducteurId: null, ...(multiTricycle() ? multiCourseWhere() : {}) },
         data: { conducteurId: conducteur.id, statut: 'ACCEPTEE' },
       });
       // Si une autre transaction a gagné, l'exception annule aussi le verrou du conducteur.
@@ -280,7 +285,7 @@ export class CourseService {
   async demarrerCourse(courseId: string, userId: string) {
     const conducteur = await this.getVerifiedConducteur(userId);
     const result = await prisma.course.updateMany({
-      where: { id: courseId, conducteurId: conducteur.id, statut: 'ACCEPTEE' },
+      where: { id: courseId, conducteurId: conducteur.id, statut: 'ACCEPTEE', ...(multiTricycle() ? multiCourseWhere() : {}) },
       data: { statut: 'EN_COURS', heureDebut: new Date() },
     });
     if (result.count !== 1) throw new CourseError('Course non attribuée ou impossible à démarrer', 409);
@@ -308,10 +313,8 @@ export class CourseService {
 
         if (
           process.env.MESSAY_STAGING_TRICYCLE_COURSES_ENABLED !== 'true' ||
-          !passengerId ||
-          !driverId ||
-          passengerId === driverId ||
-          userId !== driverId
+          (!multiTricycle() && (!passengerId || !driverId ||
+            passengerId === driverId || userId !== driverId))
         ) {
           throw new CourseError(
             'Finalisation STAGING non autorisee',
@@ -323,7 +326,7 @@ export class CourseService {
           where: {
             id: courseId,
             conducteurId: conducteur.id,
-            userId: passengerId,
+            ...(multiTricycle() ? multiCourseWhere() : { userId: passengerId }),
             statut: 'EN_COURS',
             departAdresse: {
               startsWith: STAGING_TRICYCLE_MARKER,
@@ -391,6 +394,7 @@ export class CourseService {
           id: courseId,
           conducteurId: conducteur.id,
           statut: 'EN_COURS',
+          ...(multiTricycle() ? multiCourseWhere() : {}),
           ...pricingGuard,
         },
         data: {
@@ -451,7 +455,12 @@ export class CourseService {
       select: { role: true, isBlocked: true },
     });
     if (!requester || requester.isBlocked) throw new CourseError('Accès refusé', 403);
-    const course = await prisma.course.findUnique({ where: { id }, include: COURSE_INCLUDE });
+    if (multiTricycle() && !(await multiActorAllowed(prisma, requesterId, requester.role))) {
+      throw new CourseError('Accès refusé', 403);
+    }
+    const course = multiTricycle()
+      ? await prisma.course.findFirst({ where: { id, ...multiCourseWhere() }, include: COURSE_INCLUDE })
+      : await prisma.course.findUnique({ where: { id }, include: COURSE_INCLUDE });
     if (
       !course ||
       (process.env.MESSAY_DEPLOY_ENV === 'staging' &&
@@ -486,10 +495,8 @@ export class CourseService {
     if (staging) {
       if (
         process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED !== 'true' ||
-        !passengerId ||
-        !driverId ||
-        passengerId === driverId ||
-        requesterId !== passengerId
+        (multiTricycle() ? !(await multiActorAllowed(prisma, requesterId, 'USER')) :
+          (!passengerId || !driverId || passengerId === driverId || requesterId !== passengerId))
       ) {
         throw new CourseError(
           'Recherche conducteurs STAGING non autorisee',
@@ -498,7 +505,7 @@ export class CourseService {
       }
 
       const requester = await prisma.user.findUnique({
-        where: { id: passengerId },
+        where: { id: multiTricycle() ? requesterId : passengerId },
         select: { role: true, isBlocked: true },
       });
 
@@ -516,12 +523,13 @@ export class CourseService {
 
     const conducteurs = await prisma.conducteur.findMany({
       where: {
-        ...(staging ? { userId: driverId! } : {}),
+        ...(staging ? { userId: multiTricycle() ? { in: multiDriverIds() } : driverId! } : {}),
         statut: 'DISPONIBLE', disponible: true, isAvailable: true, isVerified: true,
         positionLatitude: { not: null }, positionLongitude: { not: null },
         user: {
           isBlocked: false,
           ...(staging ? { role: 'CONDUCTEUR' as const } : {}),
+          ...(multiTricycle() ? { stagingTesterAccess: { is: null } } : {}),
         },
       },
       select: {
@@ -588,6 +596,7 @@ export class CourseService {
           userId,
           statut: course.statut,
           conducteurId: course.conducteurId,
+          ...(multiTricycle() ? multiCourseWhere() : {}),
         },
         data: { statut: 'ANNULEE' },
       });

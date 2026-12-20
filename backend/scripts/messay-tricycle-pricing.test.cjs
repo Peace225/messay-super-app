@@ -72,7 +72,8 @@ function fixture(options = {}) {
   const calls = {
     created: [],
     tariffs: 0,
-    transactions: 0
+    transactions: 0,
+    activeChecks: []
   };
 
   const tariff = {
@@ -84,6 +85,7 @@ function fixture(options = {}) {
 
   const prisma = {
     user: {
+      findFirst: async ({ where }) => options.approved?.includes(where.id) ? { id: where.id } : null,
       findUnique: async () => ({
         role: 'USER',
         isBlocked: options.blocked ?? false
@@ -96,7 +98,10 @@ function fixture(options = {}) {
       }
     },
     course: {
-      count: async () => options.active ?? 0,
+      count: async ({ where }) => {
+        calls.activeChecks.push(where.userId);
+        return options.activeByUser?.[where.userId] ?? options.active ?? 0;
+      },
       create: async ({ data }) => {
         calls.created.push(data);
         return { id: 'course-test', ...data };
@@ -120,6 +125,15 @@ function fixture(options = {}) {
   const { CourseService } = load(
     'services/course.service.ts',
     name => {
+      if (name === '../config/messayTricycleAccess') {
+        const policy = { exports: {} };
+        const source = fs.readFileSync(path.join(__dirname, '../src/config/messayTricycleAccess.ts'), 'utf8');
+        const code = ts.transpileModule(source, { compilerOptions: {
+          module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
+        }}).outputText;
+        new Function('module', 'exports', 'process', code)(policy, policy.exports, { env });
+        return policy.exports;
+      }
       if (name === '../config/database') {
         return {
           __esModule: true,
@@ -294,4 +308,27 @@ test('production conserve le calcul historique', async () => {
   assert.equal(course.baggageSupplement, undefined);
   assert.equal(f.calls.tariffs, 1);
   assert.equal(f.calls.transactions, 0);
+});
+
+test('multi: deux passagers distincts, tarif fixe et verrou par propriétaire', async () => {
+  const second = '00000000-0000-4000-8000-000000000003';
+  const stranger = '00000000-0000-4000-8000-000000000004';
+  const opts = {
+    approved: [PASSENGER, second],
+    env: {
+      MESSAY_STAGING_TRICYCLE_MULTI_TESTERS_ENABLED:'true',
+      MESSAY_STAGING_PERSISTENT_ACCESS_ENABLED:'true',
+      MESSAY_DEMO_ENABLED:'true'
+    }
+  };
+  const f = fixture(opts);
+  assert.equal((await f.service.createCourse(PASSENGER, input('PETIT'))).prix, 600);
+  assert.equal((await f.service.createCourse(second, input('GRAND'))).prix, 1000);
+  assert.deepEqual(f.calls.activeChecks, [PASSENGER, second]);
+  assert.deepEqual(f.calls.created.map(c => c.userId), [PASSENGER, second]);
+  await assert.rejects(() => f.service.createCourse(stranger, input('AUCUN')), e => e.statusCode === 403);
+  const active = fixture({...opts, activeByUser: {[PASSENGER]:1}});
+  await assert.rejects(() => active.service.createCourse(PASSENGER, input('PETIT')), e => e.statusCode === 409);
+  await active.service.createCourse(second, input('MOYEN'));
+  assert.equal(active.calls.created.length, 1);
 });

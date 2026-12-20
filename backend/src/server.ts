@@ -1,3 +1,4 @@
+import { multiTricycle, multiActorAllowed, multiCourseWhere, stagingPassengerWhere } from './config/messayTricycleAccess';
 import './config/messayBootstrap';
 import adminCompaniesRouter from './routes/adminCompanies.routes';
 
@@ -91,7 +92,9 @@ if (messayStaging) {
         (req.method === 'GET' &&
           /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(req.path)) ||
         (req.method === 'PATCH' &&
-          /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(accepter|demarrer|terminer)$/i.test(req.path))
+          /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(accepter|demarrer|terminer)$/i.test(req.path)) ||
+        (multiTricycle() && req.method === 'PATCH' &&
+          /^\/api\/courses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/annuler$/i.test(req.path))
       );
 
     // GPS HTTPS : uniquement pendant les campagnes STAGING autorisees.
@@ -712,11 +715,11 @@ io.use(async (socket, next) => {
       const passenger = process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
       const driver = process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
       if (
-        !passenger || !driver || passenger === driver ||
-        !(
-          (user.id === passenger && user.role === 'USER') ||
-          (user.id === driver && user.role === 'CONDUCTEUR')
-        )
+        multiTricycle()
+          ? !(await multiActorAllowed(prisma, user.id, user.role))
+          : (!passenger || !driver || passenger === driver ||
+             !((user.id === passenger && user.role === 'USER') ||
+               (user.id === driver && user.role === 'CONDUCTEUR')))
       ) {
         return next(new Error('MESSAY_STAGING_SOCKET_FORBIDDEN'));
       }
@@ -770,11 +773,13 @@ io.on('connection', (socket: Socket) => {
           const passenger = process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
           const driver = process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
           return Boolean(socket.connected && user && !user.isBlocked &&
-            user.role === socket.data.role && passenger && driver && passenger !== driver &&
+            user.role === socket.data.role &&
             process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED === 'true' &&
             typeof socket.data.expiresAt === 'number' && socket.data.expiresAt * 1000 > Date.now() &&
-            ((user.id === passenger && user.role === 'USER') ||
-             (user.id === driver && user.role === 'CONDUCTEUR')) &&
+            (multiTricycle() ? await multiActorAllowed(prisma, user.id, user.role) :
+              (passenger && driver && passenger !== driver &&
+                ((user.id === passenger && user.role === 'USER') ||
+                 (user.id === driver && user.role === 'CONDUCTEUR')))) &&
             await isMessayStagingAccountAllowed(user.id));
         } catch { return false; }
       })().finally(() => { checking = undefined; });
@@ -896,7 +901,7 @@ io.on('connection', (socket: Socket) => {
       }
       try {
         const course = await prisma.course.findUnique({
-          where: { id: courseId },
+          where: { ...(multiTricycle() ? multiCourseWhere() : {}), id: courseId },
           select: {
             userId: true,
             departAdresse: true,
@@ -911,7 +916,7 @@ io.on('connection', (socket: Socket) => {
         if (
           !course ||
           (messayStaging && (
-            course.userId !== process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID ||
+            (!multiTricycle() && course.userId !== process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID) ||
             !course.departAdresse.startsWith('MESSAY-STAGING-TRICYCLE-TEST:') ||
             !['ACCEPTEE', 'EN_COURS'].includes(course.statut)
           ))
@@ -956,7 +961,7 @@ io.on('connection', (socket: Socket) => {
     if (identity.role !== 'CONDUCTEUR' || gpsUpdateInFlight) return;
     if (messayStaging && (
       process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED !== 'true' ||
-      identity.userId !== process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID
+      (!multiTricycle() && identity.userId !== process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID)
     )) return;
     if (!payload || typeof payload !== 'object') return;
     const data = payload as Record<string, unknown>;
@@ -996,10 +1001,7 @@ io.on('connection', (socket: Socket) => {
           id: courseId,
           conducteurId: conducteur.id,
           statut: { in: ['ACCEPTEE', 'EN_COURS'] },
-          ...(messayStaging ? {
-            userId: process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID,
-            departAdresse: { startsWith: 'MESSAY-STAGING-TRICYCLE-TEST:' },
-          } : {}),
+          ...(messayStaging ? stagingPassengerWhere() : {}),
         },
         data: {
           positionLiveLatitude: lat,

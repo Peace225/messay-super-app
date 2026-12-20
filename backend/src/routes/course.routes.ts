@@ -1,3 +1,4 @@
+import { multiTricycle, multiActorAllowed, multiCourseWhere, stagingPassengerWhere } from '../config/messayTricycleAccess';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import prisma from '../config/database';
 import { getIO } from '../server';
@@ -42,12 +43,23 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
     return;
   }
 
+  if (multiTricycle()) {
+    try {
+      if (!(await multiActorAllowed(prisma, req.user?.id, req.user?.role))) {
+        res.status(403).json({ code: 'MESSAY_STAGING_TRICYCLE_FORBIDDEN' });
+        return;
+      }
+    } catch (error) { next(error); return; }
+  }
+
   const creating = req.method === 'POST' && req.path === '/';
   const transition = req.method === 'PATCH'
     ? /^\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/(accepter|demarrer|terminer)$/i.exec(req.path)
     : null;
 
-  if (!creating && !transition) {
+  const cancelling = multiTricycle() && req.method === 'PATCH' &&
+    /^\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/annuler$/i.test(req.path);
+  if (!creating && !transition && !cancelling) {
     next();
     return;
   }
@@ -57,18 +69,28 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
     return;
   }
 
+  if (cancelling) {
+    if (req.user?.role !== 'USER') {
+      res.status(403).json({ code: 'MESSAY_STAGING_PASSENGER_FORBIDDEN' });
+      return;
+    }
+    // Le service vérifie le propriétaire, le marqueur et le statut atomiquement.
+    next();
+    return;
+  }
+
   const passengerId =
     process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID;
   const driverId =
     process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID;
 
-  if (!passengerId || !driverId || passengerId === driverId) {
+  if (!multiTricycle() && (!passengerId || !driverId || passengerId === driverId)) {
     res.status(503).json({ code: 'MESSAY_STAGING_IDENTITIES_MISSING' });
     return;
   }
 
   if (creating) {
-    if (req.user?.id !== passengerId || req.user?.role !== 'USER') {
+    if (req.user?.role !== 'USER' || (!multiTricycle() && req.user?.id !== passengerId)) {
       res.status(403).json({ code: 'MESSAY_STAGING_PASSENGER_FORBIDDEN' });
       return;
     }
@@ -87,7 +109,7 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
     try {
       const existing = await prisma.course.count({
         where: {
-          userId: passengerId,
+          userId: req.user!.id,
           departAdresse: { startsWith: STAGING_TRICYCLE_MARKER },
           statut: { in: ['EN_ATTENTE', 'ACCEPTEE', 'EN_COURS'] },
         },
@@ -111,14 +133,14 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
     return;
   }
 
-  if (req.user?.id !== driverId || req.user?.role !== 'CONDUCTEUR') {
+  if (req.user?.role !== 'CONDUCTEUR' || (!multiTricycle() && req.user?.id !== driverId)) {
     res.status(403).json({ code: 'MESSAY_STAGING_DRIVER_FORBIDDEN' });
     return;
   }
 
   try {
     const course = await prisma.course.findUnique({
-      where: { id: transition![1] },
+      where: { ...(multiTricycle() ? multiCourseWhere() : {}), id: transition![1] },
       select: {
         userId: true,
         departAdresse: true,
@@ -128,11 +150,11 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
 
     if (
       !course ||
-      course.userId !== passengerId ||
+      (!multiTricycle() && course.userId !== passengerId) ||
       !course.departAdresse.startsWith(STAGING_TRICYCLE_MARKER) ||
       (
         transition![2] !== 'accepter' &&
-        course.conducteur?.userId !== driverId
+        course.conducteur?.userId !== req.user!.id
       )
     ) {
       res.status(404).json({
@@ -167,11 +189,9 @@ router.get(
 
       if (
         process.env.MESSAY_STAGING_TRICYCLE_READS_ENABLED !== 'true' ||
-        !driverId ||
-        !passengerId ||
-        driverId === passengerId ||
         req.user?.role !== 'CONDUCTEUR' ||
-        req.user?.id !== driverId
+        (!multiTricycle() && (!driverId || !passengerId ||
+          driverId === passengerId || req.user?.id !== driverId))
       ) {
         res.status(403).json({
           code: 'MESSAY_STAGING_STATS_FORBIDDEN'
@@ -203,7 +223,7 @@ router.post('/:id/location', authorize('CONDUCTEUR'), async (req: Request, res: 
 
   if (staging && (
     process.env.MESSAY_STAGING_TRICYCLE_SOCKET_ENABLED !== 'true' ||
-    req.user?.id !== process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID
+    (!multiTricycle() && req.user?.id !== process.env.MESSAY_STAGING_TRICYCLE_DRIVER_USER_ID)
   )) {
     res.status(403).json({ code: 'GPS_FORBIDDEN' });
     return;
@@ -270,10 +290,7 @@ router.post('/:id/location', authorize('CONDUCTEUR'), async (req: Request, res: 
         id: req.params.id,
         conducteurId: conducteur.id,
         statut: { in: ['ACCEPTEE', 'EN_COURS'] },
-        ...(staging ? {
-          userId: process.env.MESSAY_STAGING_TRICYCLE_PASSENGER_USER_ID,
-          departAdresse: { startsWith: 'MESSAY-STAGING-TRICYCLE-TEST:' },
-        } : {}),
+        ...(staging ? stagingPassengerWhere() : {}),
       },
       data: {
         positionLiveLatitude: lat,

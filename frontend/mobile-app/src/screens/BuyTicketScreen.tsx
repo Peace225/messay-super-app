@@ -1037,6 +1037,8 @@ export default function BuyTicketScreen() {
       <StatusBar barStyle="light-content" />
 
       <ScrollView
+        nestedScrollEnabled
+        removeClippedSubviews={false}
 
         showsVerticalScrollIndicator={false}
 
@@ -1338,7 +1340,7 @@ export default function BuyTicketScreen() {
 
                     ) : hours.length ? (
 
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.hoursRow}>
+                      <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.hoursRow}>
 
                         {hours.slice(0, 24).map(item => {
 

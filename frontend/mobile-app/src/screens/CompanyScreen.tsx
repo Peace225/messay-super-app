@@ -41,6 +41,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useAuthStore } from '../store/authStore';
 
 import { supabase } from '../services/supabase';
+import { MESSAY_CATALOGUE_STAGING, getStagingCatalogue } from '../services/stagingCatalogue';
 
 
 
@@ -541,6 +542,14 @@ export default function CompanyScreen() {
 
       try {
 
+        if (MESSAY_CATALOGUE_STAGING) {
+          const catalogue = await getStagingCatalogue(companyId);
+          if (!active) return;
+          setCompany(catalogue.compagnie);
+          setStationCount(catalogue.gares.length);
+          return;
+        }
+
         let found: CompanyData | null = null;
 
         let loadError: string | null = null;
@@ -781,13 +790,18 @@ export default function CompanyScreen() {
     setCheckingBooking(true);
     try {
       // Lecture fraîche : le statut ne doit jamais dépendre des paramètres de navigation.
-      const { data, error } = await supabase
-        .from('companies')
-        .select('id, name, is_verified, is_active, color, couleur')
-        .eq('id', company.id)
-        .maybeSingle();
-
-      if (error) throw error;
+      let data: CompanyData | null;
+      if (MESSAY_CATALOGUE_STAGING) {
+        data = (await getStagingCatalogue(company.id)).compagnie;
+      } else {
+        const result = await supabase
+          .from('companies')
+          .select('id, name, is_verified, is_active, color, couleur')
+          .eq('id', company.id)
+          .maybeSingle();
+        if (result.error) throw result.error;
+        data = result.data;
+      }
       if (!data || data.is_active !== true) {
         Alert.alert('Réservations indisponibles', 'Cette compagnie n’est pas active actuellement.');
         return;

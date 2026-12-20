@@ -47,6 +47,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 
 import { supabase } from '../services/supabase';
+import { MESSAY_CATALOGUE_STAGING, getStagingCatalogue } from '../services/stagingCatalogue';
 
 const DEFAULT_COLOR = '#F97316';
 
@@ -543,6 +544,15 @@ export default function BuyTicketScreen() {
       // Les trois ressources sont rattachées à la même compagnie.
 
       // Aucune ville, gare, durée ou tarification fictive n'est injectée.
+
+      if (MESSAY_CATALOGUE_STAGING) {
+        const catalogue = await getStagingCatalogue(companyId);
+        if (!mountedRef.current || request !== requestRef.current) return;
+        setCompany(catalogue.compagnie);
+        setGares(catalogue.gares);
+        setDestinations(catalogue.destinations);
+        return;
+      }
 
       const [companyResponse, garesResponse, destinationsResponse] = await Promise.all([
 

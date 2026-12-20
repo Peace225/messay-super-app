@@ -727,7 +727,7 @@ function AnimatedTrip({
 
             <Text style={s.companyName} numberOfLines={1}>{trip.company.name}</Text>
 
-            <Text style={s.companySubtitle}>Transport interurbain · Départ programmé</Text>
+            <Text style={s.companySubtitle}>{trip.demo ? 'Transport interurbain · Départ fictif' : 'Transport interurbain · Départ programmé'}</Text>
 
           </View>
 
@@ -781,8 +781,17 @@ function AnimatedTrip({
 
           <Text style={[s.price, { color }]}>{trip.price !== null ? money(trip.price) : 'À confirmer'}</Text>
 
-          <Text style={s.seatsText}>Bus : {trip.busLabel || 'affecté'} · Capacité : {trip.capacite} places</Text>
-          <Text style={s.seatsText}>Ventes appli + guichet · Siège attribué par la compagnie après paiement</Text>
+          {trip.demo ? (
+            <>
+              <Text style={s.seatsText}>{trip.demoPlaces ?? 0} places DEMO disponibles</Text>
+              <Text style={s.seatsText}>Paiement simulé · Aucun débit réel</Text>
+            </>
+          ) : (
+            <>
+              <Text style={s.seatsText}>Bus : {trip.busLabel || 'affecté'} · Capacité : {trip.capacite} places</Text>
+              <Text style={s.seatsText}>Ventes appli + guichet · Siège attribué par la compagnie après paiement</Text>
+            </>
+          )}
 
         </View>
 
@@ -800,7 +809,7 @@ function AnimatedTrip({
 
         >
 
-          <Text style={[s.reserveText, blocked && { color: '#6B7280' }]}>{blocked ? 'Indisponible' : 'Continuer'}</Text>
+          <Text style={[s.reserveText, blocked && { color: '#6B7280' }]}>{blocked ? 'Indisponible' : trip.demo ? 'Réserver (test)' : 'Continuer'}</Text>
 
           <Ionicons name="arrow-forward" size={16} color={blocked ? '#6B7280' : '#FFFFFF'} />
 
@@ -1250,9 +1259,12 @@ export default function SearchResultsScreen() {
           .map(item => ({ company: item, price: null, routes: 0,
             certainty: 'discovery' as const })));
         setAlternativesError(null);
-        setDepartureId('all');
-        setArrivalId('all');
-        setHourId('');
+        const nextDeparture = demoTrips.some(t => t.departureStation.id === requestedDepartureStation) ? requestedDepartureStation : 'all';
+        const nextArrival = demoTrips.some(t => t.arrivalStation?.id === requestedArrivalStation && (nextDeparture === 'all' || t.departureStation.id === nextDeparture)) ? requestedArrivalStation : 'all';
+        const selectedHourExists = demoTrips.some(t => t.horaireId === requestedScheduleId && (nextDeparture === 'all' || t.departureStation.id === nextDeparture) && (nextArrival === 'all' || t.arrivalStation?.id === nextArrival));
+        setDepartureId(nextDeparture);
+        setArrivalId(nextArrival);
+        setHourId(selectedHourExists ? requestedScheduleId : '');
         return;
       }
 
@@ -2010,7 +2022,7 @@ export default function SearchResultsScreen() {
 
                 <Text style={s.overline}>MESSAY · BILLETTERIE</Text>
 
-                <Text style={s.headerTitle}>{MESSAY_MOBILE_STAGING ? 'Horaires indicatifs' : 'Voyages disponibles'}</Text>
+                <Text style={s.headerTitle}>{MESSAY_MOBILE_STAGING ? 'Départs de démonstration' : 'Voyages disponibles'}</Text>
 
               </View>
 
@@ -2104,7 +2116,7 @@ export default function SearchResultsScreen() {
                     <Text style={s.noticeTitle}>Information sur les départs</Text>
                     <Text style={s.noticeText}>
                       {MESSAY_MOBILE_STAGING
-                        ? 'Catalogue de démonstration : horaires indicatifs, sans bus confirmé, réservation ni paiement réel.'
+                        ? 'Départs fictifs réservables selon les places disponibles. Paiement simulé, aucun débit réel. Non valable pour voyager.'
                         : 'Les billets vendus en ligne et au guichet partagent le même stock de places. La compagnie attribue le siège après confirmation du paiement.'}
                     </Text>
                   </View>
@@ -2177,9 +2189,9 @@ export default function SearchResultsScreen() {
                         <MaterialCommunityIcons name="bus-clock" color={accent} size={23} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={s.emptyTitle}>Aucun départ confirmé pour cette date</Text>
+                        <Text style={s.emptyTitle}>{MESSAY_MOBILE_STAGING ? 'Aucun départ DEMO pour cette date' : 'Aucun départ confirmé pour cette date'}</Text>
                         <Text style={s.emptyDescription}>
-                          {programmesTrajet.length > 0
+                          {MESSAY_MOBILE_STAGING ? `Aucun départ fictif disponible pour ${origin} → ${destination} le ${travelDate.text}.` : programmesTrajet.length > 0
                             ? `${company?.name || companyParamName || 'La compagnie'} publie bien des horaires ${origin} → ${destination}, mais aucun bus affecté n’est confirmé pour le ${travelDate.text}.`
                             : `Aucun bus affecté n’est confirmé pour ${origin} → ${destination} le ${travelDate.text}.`}
                         </Text>

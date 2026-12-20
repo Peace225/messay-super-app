@@ -134,10 +134,10 @@ export default function CheckoutDemo() {
       <SafeAreaView style={styles.container}>
         <View style={styles.content}>
           <Text style={styles.title}>
-            Checkout DEMO indisponible
+            Paiement indisponible
           </Text>
           <Text style={styles.description}>
-            Environnement ou reservation invalide.
+            Votre réservation est invalide ou indisponible.
           </Text>
           <Pressable
             style={styles.button}
@@ -165,15 +165,32 @@ export default function CheckoutDemo() {
         </Pressable>
 
         <Text style={styles.title}>
-          {ticket ? 'Billet DEMO confirme' : 'Paiement DEMO'}
+          {ticket ? 'Réservation confirmée' : 'Paiement sécurisé'}
+        </Text>
+
+        <Text style={styles.subtitle}>
+          {ticket
+            ? 'Retrouvez votre billet électronique ci-dessous.'
+            : 'Finalisez votre réservation en toute sérénité.'}
         </Text>
 
         <View style={styles.warning}>
-          <Text style={styles.warningText}>
-            DEMONSTRATION - NON VALABLE POUR VOYAGER
-          </Text>
+          <Ionicons
+            name="information-circle-outline"
+            size={26}
+            color="#9A3412"
+          />
+          <View style={styles.warningContent}>
+            <Text style={styles.warningTitle}>
+              Mode test — MESSAY
+            </Text>
+            <Text style={styles.warningDescription}>
+              Aucun débit réel. Billet non valable pour voyager.
+            </Text>
+          </View>
         </View>
 
+        {!ticket && (
         <View style={styles.card}>
           <Text style={styles.company}>
             {read(params.company)}
@@ -187,64 +204,223 @@ export default function CheckoutDemo() {
             {read(params.date)} - {read(params.heure)}
           </Text>
 
-          <Text style={styles.description}>
-            Passager : {passengerName}
+          <View style={styles.separator} />
+
+          <Text style={styles.label}>PASSAGER</Text>
+          <Text style={styles.passengerName}>
+            {passengerName}
           </Text>
 
-          <Text style={styles.description}>Tarif indicatif réservé : {read(params.montant_indicatif_xof)} FCFA</Text>
+          <View style={styles.separator} />
+
+          <View style={styles.priceRow}>
+            <Text style={styles.description}>
+              Tarif du billet
+            </Text>
+            <Text style={styles.priceValue}>
+              {read(params.montant_indicatif_xof)} FCFA
+            </Text>
+          </View>
+
+          <View style={styles.priceRow}>
+            <Text style={styles.description}>
+              Montant simulé
+            </Text>
+            <Text style={styles.priceValue}>
+              {read(params.montant_indicatif_xof)} FCFA
+            </Text>
+          </View>
+
+          <View style={styles.separator} />
+
+          <Text style={styles.label}>
+            MONTANT RÉELLEMENT DÉBITÉ
+          </Text>
+
           <Text style={styles.amount}>0 FCFA</Text>
 
-          <Text style={styles.description}>
-            Aucun montant ne sera debite.
-          </Text>
-        </View>
-
-        {ticket ? (
-          <View style={styles.card}>
+          <View style={styles.securityRow}>
             <Ionicons
-              name="checkmark-circle"
-              size={54}
+              name="shield-checkmark-outline"
+              size={20}
               color="#15803D"
             />
-
-            <Text style={styles.route}>
-              Billet TEST genere
+            <Text style={styles.securityText}>
+              Aucun montant ne sera débité.
             </Text>
+          </View>
+        </View>
+        )}
 
-            <Text style={styles.description}>
-              Reference : {ticket.id}
-            </Text>
+        {ticket ? (
+          <View style={styles.electronicTicket}>
 
-            <Text style={styles.description}>
-              Tarif indicatif :
-              {' '}{ticket.montant_indicatif_xof} FCFA
-            </Text>
+            <View style={styles.ticketBrand}>
+              <View style={styles.ticketBrandContent}>
+                <Text style={styles.brandName}>
+                  MESSAY
+                </Text>
+                <Text style={styles.brandSubtitle}>
+                  Transport interurbain
+                </Text>
+              </View>
 
-            <Text style={styles.description}>
-              Siege en attente d'attribution
-            </Text>
-
-            <View style={{
-              alignItems: 'center',
-              padding: 16,
-              backgroundColor: '#FFFFFF',
-            }}>
-              <QRCode
-                value={ticket.qr_payload}
-                size={210}
-                ecl="H"
-                backgroundColor="#FFFFFF"
-                color="#101828"
+              <Ionicons
+                name="bus-outline"
+                size={32}
+                color="#FFFFFF"
               />
             </View>
 
-            <Text style={styles.warningText}>
-              QR CODE TEST - NON VALABLE POUR VOYAGER
-            </Text>
+            <View style={styles.ticketBody}>
 
-            <Text selectable style={styles.qrPayload}>
-              {ticket.qr_payload}
-            </Text>
+              <View style={styles.confirmationRow}>
+                <Ionicons
+                  name="checkmark-circle"
+                  size={25}
+                  color="#15803D"
+                />
+
+                <Text style={styles.confirmationText}>
+                  Réservation confirmée
+                </Text>
+              </View>
+
+              <Text style={styles.company}>
+                {read(params.company) || 'Transport interurbain'}
+              </Text>
+
+              <View style={styles.journeyRow}>
+                <View style={styles.journeyColumn}>
+                  <Text style={styles.label}>
+                    DÉPART
+                  </Text>
+                  <Text style={styles.cityName}>
+                    {read(params.depart) || 'Non renseigné'}
+                  </Text>
+                </View>
+
+                <Ionicons
+                  name="arrow-forward"
+                  size={23}
+                  color={ORANGE}
+                />
+
+                <View style={styles.journeyColumn}>
+                  <Text style={styles.label}>
+                    ARRIVÉE
+                  </Text>
+                  <Text style={styles.cityName}>
+                    {read(params.destination) || 'Non renseignée'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.separator} />
+
+              <View style={styles.journeyRow}>
+                <View style={styles.journeyColumn}>
+                  <Text style={styles.label}>
+                    DATE DU VOYAGE
+                  </Text>
+                  <Text style={styles.passengerName}>
+                    {read(params.date) || 'Non renseignée'}
+                  </Text>
+                </View>
+
+                <View style={styles.journeyColumn}>
+                  <Text style={styles.label}>
+                    HEURE DE DÉPART
+                  </Text>
+                  <Text style={styles.passengerName}>
+                    {read(params.heure) || 'Non renseignée'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.separator} />
+
+              <Text style={styles.label}>
+                PASSAGER
+              </Text>
+
+              <Text style={styles.passengerName}>
+                {passengerName}
+              </Text>
+
+              <View style={styles.seatBox}>
+                <Ionicons
+                  name="time-outline"
+                  size={19}
+                  color="#64748B"
+                />
+                <Text style={styles.seatText}>
+                  Siège en attente d’attribution
+                </Text>
+              </View>
+
+              <View style={styles.separator} />
+
+              <View style={styles.journeyRow}>
+                <View style={styles.journeyColumn}>
+                  <Text style={styles.label}>
+                    TARIF INDICATIF
+                  </Text>
+
+                  <Text style={styles.ticketPrice}>
+                    {ticket.montant_indicatif_xof.toLocaleString('fr-FR')}
+                    {' FCFA'}
+                  </Text>
+                </View>
+
+                <View style={styles.journeyColumn}>
+                  <Text style={styles.label}>
+                    DÉBIT RÉEL
+                  </Text>
+
+                  <Text style={styles.zeroDebit}>
+                    {ticket.montant_paye_xof} FCFA
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.separator} />
+
+              <View style={styles.qrBox}>
+                <QRCode
+                  value={ticket.qr_payload}
+                  size={210}
+                  ecl="H"
+                  backgroundColor="#FFFFFF"
+                  color="#101828"
+                />
+              </View>
+
+              <Text style={styles.qrCaption}>
+                Votre billet électronique
+              </Text>
+
+              <Text style={styles.label}>
+                RÉFÉRENCE DU BILLET
+              </Text>
+
+              <Text selectable style={styles.reference}>
+                {ticket.id}
+              </Text>
+
+              <View style={styles.ticketWarning}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={23}
+                  color="#9A3412"
+                />
+
+                <Text style={styles.ticketWarningText}>
+                  MODE TEST — NON VALABLE POUR VOYAGER
+                </Text>
+              </View>
+
+            </View>
           </View>
         ) : (
           <Pressable
@@ -259,7 +435,7 @@ export default function CheckoutDemo() {
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={styles.buttonText}>
-                Simuler le paiement
+                Confirmer le paiement simulé
               </Text>
             )}
           </Pressable>
@@ -271,7 +447,7 @@ export default function CheckoutDemo() {
           onPress={() => router.replace('/mes-tickets')}
         >
           <Text style={styles.secondaryText}>
-            Mes tickets
+            {ticket ? 'Retrouver mes billets' : 'Mes billets'}
           </Text>
         </Pressable>
       </ScrollView>
@@ -293,10 +469,71 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#17243E',
   },
+  subtitle: {
+    fontSize: 14,
+    color: '#64748B',
+    lineHeight: 21,
+    marginTop: -10,
+  },
   warning: {
     backgroundColor: '#FFF3E8',
-    borderRadius: 14,
-    padding: 15,
+    borderRadius: 16,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  warningContent: {
+    flex: 1,
+    gap: 4,
+  },
+  warningTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#9A3412',
+  },
+  warningDescription: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#9A3412',
+  },
+  separator: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 4,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    color: '#64748B',
+  },
+  passengerName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#17243E',
+  },
+  priceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  priceValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#17243E',
+  },
+  securityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  securityText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#15803D',
   },
   warningText: {
     color: '#9A3412',
@@ -354,11 +591,121 @@ const styles = StyleSheet.create({
     color: ORANGE,
     fontWeight: '700',
   },
-  qrPayload: {
+  electronicTicket: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  ticketBrand: {
+    backgroundColor: ORANGE,
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  ticketBrandContent: {
+    flex: 1,
+    gap: 4,
+  },
+  brandName: {
+    color: '#FFFFFF',
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  brandSubtitle: {
+    color: '#FFFFFF',
     fontSize: 12,
-    color: '#17243E',
-    padding: 12,
-    backgroundColor: '#F1F5F9',
+    fontWeight: '600',
+  },
+  ticketBody: {
+    padding: 16,
+    gap: 13,
+  },
+  confirmationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F0FDF4',
     borderRadius: 10,
+    padding: 10,
+  },
+  confirmationText: {
+    flex: 1,
+    color: '#166534',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  journeyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  journeyColumn: {
+    flex: 1,
+    gap: 6,
+  },
+  cityName: {
+    color: '#17243E',
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  seatBox: {
+    backgroundColor: '#F1F5F9',
+    padding: 12,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  seatText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  ticketPrice: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: ORANGE,
+  },
+  zeroDebit: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  qrBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 20,
+    backgroundColor: '#FFFFFF',
+  },
+  qrCaption: {
+    textAlign: 'center',
+    color: '#17243E',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  reference: {
+    fontSize: 11,
+    color: '#64748B',
+    lineHeight: 18,
+  },
+  ticketWarning: {
+    backgroundColor: '#FFF3E8',
+    padding: 12,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ticketWarningText: {
+    flex: 1,
+    color: '#9A3412',
+    fontSize: 11,
+    fontWeight: '800',
+    lineHeight: 17,
   },
 });

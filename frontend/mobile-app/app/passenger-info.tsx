@@ -199,7 +199,7 @@ function ElegantField({
 
       <View style={styles.fieldTitleRow}>
 
-        <Text style={styles.fieldTitle}>{label}{required ? <Text style={{ color }}> \*</Text> : null}</Text>
+        <Text style={styles.fieldTitle}>{label}{required ? <Text style={{ color }}> *</Text> : null}</Text>
 
         {valid && value.trim().length > 0 ? (
 
@@ -426,11 +426,42 @@ function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }
 
   const isThirdParty = read(params.tier) === 'true';
 
-  const [nom, setNom] = useState('');
+  const [nom, setNom] = useState(() => {
+    const auth = useAuthStore.getState();
+    const user = auth.isAuthenticated ? auth.user : null;
 
-  const [phone, setPhone] = useState('');
+    if (!user) return '';
 
-  const [email, setEmail] = useState('');
+    const nom = user.nom?.trim() ?? '';
+    const prenom = user.prenom?.trim() ?? '';
+
+    if (!prenom) return nom;
+    if (!nom) return prenom;
+
+    if (
+      nom.toLocaleLowerCase().includes(
+        prenom.toLocaleLowerCase()
+      )
+    ) {
+      return nom;
+    }
+
+    return `${prenom} ${nom}`;
+  });
+
+  const [phone, setPhone] = useState(() => {
+    const auth = useAuthStore.getState();
+    return auth.isAuthenticated
+      ? auth.user?.telephone?.trim() ?? ''
+      : '';
+  });
+
+  const [email, setEmail] = useState(() => {
+    const auth = useAuthStore.getState();
+    return auth.isAuthenticated
+      ? auth.user?.email?.trim() ?? ''
+      : '';
+  });
 
   const [piece, setPiece] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -779,14 +810,6 @@ function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }
 
             </View>
 
-            <View style={styles.heroCopy}>
-
-              <Text style={styles.heroLead}>Un voyage, en toute sérénité.</Text>
-
-              <Text style={styles.heroSub}>Complétez vos coordonnées pour préparer votre billet.</Text>
-
-            </View>
-
             <View style={styles.progressRow}>
 
               <Step number={1} title="Trajet" state="done" accent={companyColor} />
@@ -828,6 +851,106 @@ function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }
           showsVerticalScrollIndicator={false}
 
         >
+
+          <Animated.View style={reveal(formAnim, 18)}>
+
+            <View style={styles.formHeading}>
+
+              <View style={[styles.formHeadingIcon, { backgroundColor: `${companyColor}12` }]}>
+
+                <Ionicons name="id-card-outline" size={22} color={companyColor} />
+
+              </View>
+
+              <View style={{ flex: 1 }}>
+
+                <Text style={styles.formHeadingTitle}>Qui voyage ?</Text>
+
+                <Text style={styles.formHeadingSubtitle}>{isThirdParty ? 'Renseignez les informations du bénéficiaire.' : 'Renseignez les informations du passager.'}</Text>
+
+              </View>
+
+            </View>
+
+            <View style={styles.formCard}>
+
+              <ElegantField
+
+                icon="person-outline" label="Nom complet" placeholder="Ex. Kouamé Jean"
+
+                value={nom} onChangeText={setNom} color={companyColor}
+
+                required valid={validName} autoCapitalize="words" autoComplete="name"
+
+              />
+
+              <ElegantField
+
+                icon="logo-whatsapp" label="Numéro de téléphone / WhatsApp" placeholder="07 08 12 34 56"
+
+                value={phone} onChangeText={setPhone} color={companyColor}
+
+                required valid={phoneOk} keyboardType="phone-pad" autoComplete="tel"
+
+                maxLength={22} hint="10 chiffres pour la Côte d’Ivoire ou numéro avec indicatif (+225…)."
+
+              />
+
+              <ElegantField
+
+                icon="mail-outline" label="Adresse email" placeholder="exemple@email.com"
+
+                value={email} onChangeText={setEmail} color={companyColor}
+
+                valid={Boolean(email.trim()) && emailOk} keyboardType="email-address"
+
+                autoCapitalize="none" autoComplete="email" hint="Optionnel · pour recevoir les informations du voyage."
+
+              />
+
+              <ElegantField
+
+                icon="card-outline" label="N° de pièce d’identité" placeholder="CNI ou passeport (facultatif)"
+
+                value={piece} onChangeText={setPiece} color={companyColor}
+
+                autoCapitalize="characters" maxLength={40}
+
+                hint="À renseigner uniquement si demandé par la compagnie."
+
+              />
+
+            </View>
+
+            <View style={styles.privacyNote}>
+
+              <Ionicons name="shield-checkmark-outline" size={19} color="#047857" />
+
+              <Text style={styles.privacyText}>
+
+                Vos coordonnées sont utilisées pour préparer la réservation et faciliter les communications liées au trajet. Le montant et la disponibilité seront vérifiés avant tout paiement réel.
+
+              </Text>
+
+            </View>
+
+            {!confirmedItinerary ? (
+
+              <View style={styles.missingRouteNote}>
+
+                <Ionicons name="alert-circle-outline" size={19} color="#92400E" />
+
+                <Text style={styles.missingRouteText}>
+
+                  Informations manquantes : {missingTripFields.join(', ')}. Sélectionnez un départ programmé avant de poursuivre.
+
+                </Text>
+
+              </View>
+
+            ) : null}
+
+          </Animated.View>
 
           <Animated.View style={[styles.summaryCard, reveal(cardAnim, 20)]}>
 
@@ -955,106 +1078,6 @@ function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }
 
           </Animated.View>
 
-          <Animated.View style={reveal(formAnim, 18)}>
-
-            <View style={styles.formHeading}>
-
-              <View style={[styles.formHeadingIcon, { backgroundColor: `${companyColor}12` }]}>
-
-                <Ionicons name="id-card-outline" size={22} color={companyColor} />
-
-              </View>
-
-              <View style={{ flex: 1 }}>
-
-                <Text style={styles.formHeadingTitle}>Qui voyage ?</Text>
-
-                <Text style={styles.formHeadingSubtitle}>{isThirdParty ? 'Renseignez les informations du bénéficiaire.' : 'Renseignez les informations du passager.'}</Text>
-
-              </View>
-
-            </View>
-
-            <View style={styles.formCard}>
-
-              <ElegantField
-
-                icon="person-outline" label="Nom complet" placeholder="Ex. Kouamé Jean"
-
-                value={nom} onChangeText={setNom} color={companyColor}
-
-                required valid={validName} autoCapitalize="words" autoComplete="name"
-
-              />
-
-              <ElegantField
-
-                icon="logo-whatsapp" label="Numéro de téléphone / WhatsApp" placeholder="07 08 12 34 56"
-
-                value={phone} onChangeText={setPhone} color={companyColor}
-
-                required valid={phoneOk} keyboardType="phone-pad" autoComplete="tel"
-
-                maxLength={22} hint="10 chiffres pour la Côte d’Ivoire ou numéro avec indicatif (+225…)."
-
-              />
-
-              <ElegantField
-
-                icon="mail-outline" label="Adresse email" placeholder="exemple\@email.com"
-
-                value={email} onChangeText={setEmail} color={companyColor}
-
-                valid={Boolean(email.trim()) && emailOk} keyboardType="email-address"
-
-                autoCapitalize="none" autoComplete="email" hint="Optionnel · pour recevoir les informations du voyage."
-
-              />
-
-              <ElegantField
-
-                icon="card-outline" label="N° de pièce d’identité" placeholder="CNI ou passeport (facultatif)"
-
-                value={piece} onChangeText={setPiece} color={companyColor}
-
-                autoCapitalize="characters" maxLength={40}
-
-                hint="À renseigner uniquement si demandé par la compagnie."
-
-              />
-
-            </View>
-
-            <View style={styles.privacyNote}>
-
-              <Ionicons name="shield-checkmark-outline" size={19} color="#047857" />
-
-              <Text style={styles.privacyText}>
-
-                Vos coordonnées sont utilisées pour préparer la réservation et faciliter les communications liées au trajet. Le montant et la disponibilité seront vérifiés avant tout paiement réel.
-
-              </Text>
-
-            </View>
-
-            {!confirmedItinerary ? (
-
-              <View style={styles.missingRouteNote}>
-
-                <Ionicons name="alert-circle-outline" size={19} color="#92400E" />
-
-                <Text style={styles.missingRouteText}>
-
-                  Informations manquantes : {missingTripFields.join(', ')}. Sélectionnez un départ programmé avant de poursuivre.
-
-                </Text>
-
-              </View>
-
-            ) : null}
-
-          </Animated.View>
-
         </ScrollView>
 
         <Animated.View style={[styles.footer, reveal(footerAnim, 16), { paddingBottom: Math.max(insets.bottom, 12) }]}>
@@ -1083,7 +1106,7 @@ function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }
 
             <Text style={styles.footerValidationText}>
 
-              À compléter : {missingPassengerFields.join(', ')}. Touchez le bouton pour vérifier.
+              À compléter : {missingPassengerFields.join(', ')}.
 
             </Text>
 
@@ -1095,7 +1118,11 @@ function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }
 
               accessibilityRole="button"
 
-              accessibilityLabel="Continuer vers le paiement"
+              accessibilityLabel={
+      read(params.demo) === 'true'
+        ? 'Continuer vers le paiement simulé'
+        : 'Continuer vers le paiement'
+    }
 
               accessibilityHint={formValid ? 'Vérifier le trajet et continuer' : 'Appuyez pour connaître les champs à corriger'}
 
@@ -1120,7 +1147,11 @@ function PassengerInfoSession({ owner, epoch }: { owner: string; epoch: number }
 
               >
 
-                <Text style={styles.buttonText}>Continuer vers le paiement</Text>
+                <Text style={styles.buttonText}>
+                  {read(params.demo) === 'true'
+                    ? 'Continuer vers le paiement simulé'
+                    : 'Continuer vers le paiement'}
+                </Text>
 
                 <View style={styles.buttonArrow}>
 
@@ -1148,7 +1179,7 @@ const styles = StyleSheet.create({
 
   root: { flex: 1, backgroundColor: BACKGROUND },
 
-  hero: { paddingBottom: 25, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden' },
+  hero: { paddingBottom: 12, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden' },
 
   topRow: { paddingHorizontal: 18, paddingTop: 11, flexDirection: 'row', alignItems: 'center', gap: 12 },
 
@@ -1168,7 +1199,7 @@ const styles = StyleSheet.create({
 
   heroSub: { color: 'rgba(255,255,255,0.83)', fontSize: 11, fontWeight: '600', marginTop: 7, textAlign: 'center' },
 
-  progressRow: { paddingHorizontal: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 25 },
+  progressRow: { paddingHorizontal: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 12 },
 
   progressLine: { width: 38, height: 1, backgroundColor: 'rgba(255,255,255,0.38)', marginHorizontal: 4, marginBottom: 19 },
 
@@ -1188,7 +1219,7 @@ const styles = StyleSheet.create({
 
   content: { paddingHorizontal: 17, paddingTop: 17, paddingBottom: 26 },
 
-  summaryCard: { backgroundColor: '#FFFFFF', borderRadius: 24, padding: 17, borderWidth: 1, borderColor: '#E8EDF4', shadowColor: '#12213A', shadowOffset: { width: 0, height: 9 }, shadowOpacity: 0.065, shadowRadius: 17, elevation: 3 },
+  summaryCard: { marginTop: 18, backgroundColor: '#FFFFFF', borderRadius: 24, padding: 17, borderWidth: 1, borderColor: '#E8EDF4', shadowColor: '#12213A', shadowOffset: { width: 0, height: 9 }, shadowOpacity: 0.065, shadowRadius: 17, elevation: 3 },
 
   summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 
@@ -1244,7 +1275,7 @@ const styles = StyleSheet.create({
 
   summaryTotal: { fontSize: 17, fontWeight: '900' },
 
-  formHeading: { flexDirection: 'row', gap: 11, alignItems: 'center', marginTop: 24, marginBottom: 12 },
+  formHeading: { flexDirection: 'row', gap: 11, alignItems: 'center', marginTop: 0, marginBottom: 12 },
 
   formHeadingIcon: { height: 43, width: 43, borderRadius: 13, justifyContent: 'center', alignItems: 'center' },
 
@@ -1280,9 +1311,9 @@ const styles = StyleSheet.create({
 
   missingRouteText: { flex: 1, color: '#92400E', fontSize: 10, lineHeight: 16, fontWeight: '600' },
 
-  footer: { paddingTop: 12, paddingHorizontal: 17, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderColor: '#E9EEF4', shadowColor: '#0F172A', shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.045, shadowRadius: 13 },
+  footer: { paddingTop: 8, paddingHorizontal: 17, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderColor: '#E9EEF4', shadowColor: '#0F172A', shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.045, shadowRadius: 13 },
 
-  footerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },
+  footerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 },
 
   footerOverline: { color: '#98A4B5', letterSpacing: 0.9, fontSize: 9, fontWeight: '900' },
 

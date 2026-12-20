@@ -1,10 +1,12 @@
-import { calculateTricyclePrice, BAGGAGE_SUPPLEMENTS, TRICYCLE_BASE_PRICE, type BaggageSize } from '../services/tricyclePricing';
+import { calculateTricyclePrice, type BaggageSize } from '../services/tricyclePricing';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
 
   Alert,
+  ActivityIndicator,
+  Modal,
 
   Animated,
 
@@ -22,6 +24,8 @@ import {
 
   Platform,
 
+  ScrollView,
+
   StatusBar,
 
   StyleSheet,
@@ -32,12 +36,13 @@ import {
 
   TouchableOpacity,
 
-  TouchableWithoutFeedback,
-
   View,
+
+  useWindowDimensions,
 
 } from 'react-native';
 
+import { SafeAreaView } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import { Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
@@ -48,8 +53,8 @@ import { BlurView } from 'expo-blur';
 
 import * as Location from 'expo-location';
 
-import { useRouter } from 'expo-router';
-import { courseService } from '../services/courseService';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { courseService, type Course } from '../services/courseService';
 import { tricycleService } from '../services/tricycleService';
 
 import { useAuthStore } from '../store/authStore';
@@ -145,7 +150,8 @@ async function fetchRoadRoute(from: Coords, to: Coords, signal: AbortSignal): Pr
 
     throw new Error(response.status === 404 ? 'Endpoint itinéraire non déployé.' :
 
-      response.status === 401 ? 'Connexion MESSAY requise.' : `Service itinéraire indisponible (${response.status}).`);
+      response.status === 401 ? 'Connexion MESSAY requise.' :
+      response.status === 403 ? 'Itinéraire routier non autorisé (403).' : `Service itinéraire indisponible (${response.status}).`);
 
   }
 
@@ -236,11 +242,37 @@ function directDistanceKm(a: Coords, b: Coords): number {
 }
 
 export default function TricyclePremium() {
+  const { height: windowHeight } = useWindowDimensions();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const panelScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const inputsOffset = useRef(0);
+
+  useEffect(() => {
+    const show = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setKeyboardVisible(true)
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardVisible(false)
+    );
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      // L'unique champ editable se trouve dans le groupe des adresses.
+      panelScrollRef.current?.scrollTo({ y: Math.max(0, inputsOffset.current - 8), animated: true });
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+      shown.remove();
+    };
+  }, []);
+
   const router = useRouter();
   const passengerId = useAuthStore(s => s.user?.role === 'USER' ? s.user.id : null);
   const [checkingCourse, setCheckingCourse] = useState(true);
   const [restoreError, setRestoreError] = useState(false);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const [activeCourseSnapshot, setActiveCourseSnapshot] = useState<{ owner: string; epoch: number; course: Course } | null>(null);
 
   const mapRef = useRef<MapView>(null);
 
@@ -273,6 +305,16 @@ export default function TricyclePremium() {
   const [op, setOp] = useState('orange');
 
   const [pickup, setPickup] = useState('Ma position');
+  const manualPickupRef = useRef(false);
+  const [pickupPickerOpen, setPickupPickerOpen] = useState(false);
+  const [pickupQuery, setPickupQuery] = useState('');
+  const [draftPickup, setDraftPickup] = useState<Coords | null>(null);
+  const [draftPickupLabel, setDraftPickupLabel] = useState('');
+  const [pickupPickerBusy, setPickupPickerBusy] = useState(false);
+  const [pickupPickerError, setPickupPickerError] = useState('');
+  const pickupPickerMap = useRef<MapView>(null);
+  const pickupPickerGeneration = useRef(0);
+  const pickupPickerOwner = useRef<{id: string; epoch: number} | null>(null);
 
   const [dest, setDest] = useState('');
 
@@ -297,6 +339,26 @@ export default function TricyclePremium() {
   const authToken = useAuthStore(s => s.accessToken);
   const sessionEpoch = useAuthStore(s => s.sessionEpoch);
   const hasSession = Boolean(authToken);
+  const restoredCourse = activeCourseSnapshot?.owner === passengerId && activeCourseSnapshot?.epoch === sessionEpoch && hasSession
+    ? activeCourseSnapshot.course : null;
+  const destinationTextRef = useRef(dest);
+  const destinationGenerationRef = useRef(0);
+  const destinationLookupRef = useRef<{
+    label: string;
+    epoch: typeof sessionEpoch;
+    promise: Promise<Coords | null>;
+  } | null>(null);
+  const [destinationFeedback, setDestinationFeedback] = useState<string | null>(null);
+  const [validatingDestination, setValidatingDestination] = useState(false);
+
+  const changeDestination = (value: string) => {
+    destinationTextRef.current = value;
+    destinationGenerationRef.current += 1;
+    destinationLookupRef.current = null;
+    setDest(value);
+    setDestCoords(null);
+    setDestinationFeedback(null);
+  };
 
   const [gpsLoading, setGpsLoading] = useState(true);
 
@@ -312,10 +374,6 @@ export default function TricyclePremium() {
 
   // Animations 100 % React Native : pas de nouvelle dépendance.
 
-  const slideUp = useRef(new Animated.Value(90)).current;
-
-  const cardFade = useRef(new Animated.Value(0)).current;
-
   const pulse = useRef(new Animated.Value(1)).current;
 
   const searchPulse = useRef(new Animated.Value(0.94)).current;
@@ -326,8 +384,50 @@ export default function TricyclePremium() {
 
   // Montant client non fixé : le backend calcule et valide le tarif.
   const [baggageSize, setBaggageSize] = useState<BaggageSize>('AUCUN');
+  const [draftBaggageSize, setDraftBaggageSize] = useState<BaggageSize>('AUCUN');
   const fixedPricingEnabled = process.env.EXPO_PUBLIC_MESSAY_TARGET_ENV === 'staging';
   const prix = fixedPricingEnabled ? calculateTricyclePrice(baggageSize) : 0;
+  const choosingBaggage = fixedPricingEnabled && service === 'colis';
+  const draftPrice = fixedPricingEnabled ? calculateTricyclePrice(draftBaggageSize) : 0;
+
+  useEffect(() => {
+    setBaggageSize('AUCUN');
+    setDraftBaggageSize('AUCUN');
+    setService('course');
+    manualPickupRef.current = false;
+    pickupPickerGeneration.current++;
+    pickupPickerOwner.current = null;
+    setPickupPickerOpen(false);
+    setPickupPickerBusy(false);
+    setDraftPickup(null);
+    setPickupCoords(userLocation);
+    setPickup('Ma position GPS');
+    changeDestination('');
+  }, [passengerId, sessionEpoch]);
+
+  const chooseService = (next: ServiceType) => {
+    if (submittingRef.current) return;
+    Keyboard.dismiss();
+    if (next === 'colis' && fixedPricingEnabled) {
+      setDraftBaggageSize(baggageSize);
+    }
+    setService(next);
+  };
+
+  const applyBaggage = () => {
+    if (submittingRef.current) return;
+    setBaggageSize(draftBaggageSize);
+    setService('course');
+  };
+
+  const desiredPanelHeight = state === 'saisie'
+    ? (service === 'colis' ? 390 : 340) + (pay === 'momo' ? 55 : 0)
+    : 300;
+  const panelHeight = Math.min(
+    desiredPanelHeight,
+    Math.round(windowHeight * 0.68),
+    keyboardVisible ? 280 : Number.POSITIVE_INFINITY
+  );
 
   const driverDistance = state === 'accepte' ? roadRoute?.distanceMeters ?? null : null;
 
@@ -344,21 +444,7 @@ export default function TricyclePremium() {
   };
 
   useEffect(() => {
-
     stateRef.current = state;
-
-    slideUp.setValue(32);
-
-    cardFade.setValue(0);
-
-    Animated.parallel([
-
-      Animated.spring(slideUp, { toValue: 0, damping: 19, stiffness: 150, mass: 0.8, useNativeDriver: true }),
-
-      Animated.timing(cardFade, { toValue: 1, duration: 320, useNativeDriver: true }),
-
-    ]).start();
-
   }, [state]);
 
   useEffect(() => {
@@ -479,7 +565,7 @@ export default function TricyclePremium() {
 
           setUserLocation(null);
 
-          if (stateRef.current === 'saisie') setPickupCoords(null);
+          if (stateRef.current === 'saisie' && !manualPickupRef.current) setPickupCoords(null);
 
           setGpsError('Autorisez votre position pour commander une course.');
 
@@ -501,7 +587,10 @@ export default function TricyclePremium() {
 
       setUserLocation(coords);
 
-      if (stateRef.current === 'saisie') setPickupCoords(coords);
+      if (stateRef.current === 'saisie' && !manualPickupRef.current && !submittingRef.current) {
+        setPickupCoords(coords);
+        setPickup('Ma position');
+      }
 
       // Un échec du géocodage ne doit jamais bloquer l'affichage du GPS.
 
@@ -513,7 +602,9 @@ export default function TricyclePremium() {
 
           const label = [address.street, address.district || address.city].filter(Boolean).join(', ');
 
-          if (label) setPickup(label);
+          if (label) {
+            if (stateRef.current === 'saisie' && !manualPickupRef.current && !submittingRef.current) setPickup(label);
+          }
 
         }
 
@@ -541,7 +632,7 @@ export default function TricyclePremium() {
 
           // Garder le point de départ choisi stable pendant le calcul du trajet.
 
-          if (stateRef.current === 'saisie') setPickupCoords(current => current ?? updated);
+          if (stateRef.current === 'saisie' && !manualPickupRef.current && !submittingRef.current) setPickupCoords(current => current ?? updated);
 
         },
 
@@ -603,48 +694,70 @@ export default function TricyclePremium() {
 
   };
 
-  // Optionnel : marqueur approximatif de destination, sans service Directions payant.
-
-  const previewDestination = async () => {
-
-    const label = dest.trim();
-
-    if (label.length < 4) { setDestCoords(null); return; }
-
-    try {
-
-      const query = /abidjan|côte d.ivoire|cote d.ivoire/i.test(label) ? label : `${label}, Abidjan, Côte d'Ivoire`;
-
-      const results = await Location.geocodeAsync(query);
-
-      if (mountedRef.current && results.length) {
-
-        const candidate = { latitude: results[0].latitude, longitude: results[0].longitude };
-
-        if (pickupCoords && directDistanceKm(pickupCoords, candidate) > 120) {
-
-          Alert.alert('Destination imprécise', 'Précisez un quartier ou une adresse à Abidjan.');
-
-          setDestCoords(null);
-
-          return;
-
-        }
-
-        setDestCoords(candidate);
-
-      } else if (mountedRef.current) {
-
-        Alert.alert('Destination introuvable', 'Essayez une adresse plus précise à Abidjan.');
-
-      }
-
-    } catch (e) {
-
-      console.warn('Destination non géocodée :', e);
-
+  // Une seule recherche par adresse et session. Les reponses anciennes sont ignorees.
+  const previewDestination = (): Promise<Coords | null> => {
+    const label = destinationTextRef.current.trim();
+    const owner = passengerId;
+    if (!owner || !currentPassenger(owner)) return Promise.resolve(null);
+    if (label.length < 4) {
+      setDestCoords(null);
+      setDestinationFeedback('Indiquez un quartier ou une adresse précise.');
+      return Promise.resolve(null);
     }
+    const cached = destinationLookupRef.current;
+    if (cached && cached.label === label && cached.epoch === sessionEpoch) {
+      return cached.promise;
+    }
+    const generation = ++destinationGenerationRef.current;
+    const isCurrent = () =>
+      currentPassenger(owner) &&
+      destinationGenerationRef.current === generation &&
+      destinationTextRef.current.trim() === label &&
+      stateRef.current === 'saisie';
 
+    setDestinationFeedback('Recherche de la destination…');
+    setDestCoords(null);
+    const lookup = async (): Promise<Coords | null> => {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const query = /abidjan|côte d.ivoire|cote d.ivoire/i.test(label)
+          ? label : `${label}, Abidjan, Côte d'Ivoire`;
+        const results = await Promise.race([
+          Location.geocodeAsync(query),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('GEOCODE_TIMEOUT')), 12000);
+          }),
+        ]);
+        if (!isCurrent()) return null;
+        const first = results[0];
+        if (!first || !Number.isFinite(first.latitude) || !Number.isFinite(first.longitude)
+          || Math.abs(first.latitude) > 90 || Math.abs(first.longitude) > 180) {
+          setDestinationFeedback('Destination introuvable. Précisez le quartier ou la rue.');
+          return null;
+        }
+        const candidate = { latitude: first.latitude, longitude: first.longitude };
+        if (pickupCoords && directDistanceKm(pickupCoords, candidate) > 120) {
+          setDestinationFeedback('Destination trop éloignée. Précisez votre adresse à Abidjan.');
+          return null;
+        }
+        setDestCoords(candidate);
+        setDestinationFeedback(null);
+        return candidate;
+      } catch {
+        if (isCurrent()) setDestinationFeedback('Recherche indisponible. Réessayez ou précisez l’adresse.');
+        return null;
+      } finally {
+        if (timeout !== undefined) clearTimeout(timeout);
+      }
+    };
+    const promise = lookup().then(result => {
+      if (!result && destinationGenerationRef.current === generation) {
+        destinationLookupRef.current = null;
+      }
+      return result;
+    });
+    destinationLookupRef.current = { label, epoch: sessionEpoch, promise };
+    return promise;
   };
 
   // Calcul d'itinéraire SUR LES RUES via notre backend (openrouteservice, données OSM).
@@ -779,24 +892,156 @@ export default function TricyclePremium() {
     return mountedRef.current && session.user?.id === id && session.user.role === 'USER' && session.isAuthenticated && Boolean(session.accessToken) && session.sessionEpoch === sessionEpoch;
   };
 
-  useEffect(() => {
+  // À chaque retour sur l'onglet, retrouver la course sans imposer sa navigation.
+  // Seule une action explicite du passager ouvre le suivi.
+  useFocusEffect(useCallback(() => {
     let alive = true;
     setCheckingCourse(true);
     setRestoreError(false);
-    if (!passengerId || !hasSession) { setCheckingCourse(false); return; }
+    if (!passengerId || !hasSession) {
+      setActiveCourseSnapshot(null);
+      setCheckingCourse(false);
+      return;
+    }
     void courseService.getUserCourses().then(courses => {
       if (!alive || !currentPassenger(passengerId)) return;
       const active = courses.filter(c => c.userId === passengerId && ['EN_ATTENTE', 'ACCEPTEE', 'EN_COURS'].includes(c.statut));
       if (active.length > 1) throw new Error('Plusieurs courses actives');
-      if (active[0]) router.push({ pathname: '/suivi-tricycle/[id]', params: { id: active[0].id } });
-    }).catch(() => { if (alive && currentPassenger(passengerId)) setRestoreError(true); })
-      .finally(() => { if (alive) setCheckingCourse(false); });
+      if (active[0] && !active[0].id) throw new Error('Course invalide');
+      setActiveCourseSnapshot(active[0] ? { owner: passengerId, epoch: sessionEpoch, course: active[0] } : null);
+    }).catch(() => {
+      if (alive && currentPassenger(passengerId)) setRestoreError(true);
+    }).finally(() => {
+      if (alive && currentPassenger(passengerId)) setCheckingCourse(false);
+    });
     return () => { alive = false; };
-  }, [passengerId, hasSession, sessionEpoch, restoreAttempt]);
+  }, [passengerId, hasSession, sessionEpoch, restoreAttempt]));
+
+  // Départ choisi uniquement en précommande. Le GPS du téléphone reste indépendant.
+  const pickupPickerCurrent = () => {
+    const selectedOwner = pickupPickerOwner.current;
+    return !!selectedOwner && selectedOwner.epoch === sessionEpoch && currentPassenger(selectedOwner.id)
+      && stateRef.current === 'saisie' && !submittingRef.current;
+  };
+
+  const closePickupPicker = () => {
+    pickupPickerGeneration.current++;
+    pickupPickerOwner.current = null;
+    setPickupPickerBusy(false);
+    setPickupPickerOpen(false);
+    Keyboard.dismiss();
+  };
+
+  const openPickupPicker = () => {
+    if (!passengerId || !currentPassenger(passengerId) || !pickupCoords || !userLocation || submittingRef.current || stateRef.current !== 'saisie') return;
+    Keyboard.dismiss();
+    pickupPickerGeneration.current++;
+    pickupPickerOwner.current = { id: passengerId, epoch: sessionEpoch };
+    setPickupQuery('');
+    setDraftPickup(pickupCoords);
+    setDraftPickupLabel(pickup);
+    setPickupPickerError('');
+    setPickupPickerBusy(false);
+    setPickupPickerOpen(true);
+  };
+
+  const pickupAllowed = (point: Coords) => !!userLocation &&
+    Number.isFinite(point.latitude) && Number.isFinite(point.longitude) &&
+    Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180 &&
+    directDistanceKm(userLocation, point) <= 120;
+
+  const choosePickupPoint = (point: Coords, label: string, center = true) => {
+    if (!pickupPickerCurrent()) return;
+    if (!pickupAllowed(point)) {
+      setDraftPickup(null);
+      setDraftPickupLabel('');
+      setPickupPickerError('Point trop éloigné ou invalide. Choisissez un départ dans votre zone.');
+      return;
+    }
+    pickupPickerGeneration.current++;
+    setPickupPickerBusy(false);
+    setDraftPickup(point);
+    setDraftPickupLabel(label);
+    setPickupPickerError('');
+    if (center) pickupPickerMap.current?.animateToRegion({ ...point, latitudeDelta: 0.012, longitudeDelta: 0.012 }, 400);
+  };
+
+  const chooseOnPickupMap = (point: Coords) => {
+    if (!pickupPickerCurrent()) return;
+    Keyboard.dismiss();
+    setPickupQuery('');
+    choosePickupPoint(point, 'Point choisi (' + point.latitude.toFixed(5) + ', ' + point.longitude.toFixed(5) + ')', false);
+  };
+
+  const changePickupQuery = (value: string) => {
+    pickupPickerGeneration.current++;
+    setPickupQuery(value);
+    setPickupPickerError('');
+    setPickupPickerBusy(false);
+    setDraftPickup(null);
+    setDraftPickupLabel('');
+  };
+
+  const searchPickupAddress = async () => {
+    const label = pickupQuery.trim();
+    if (!pickupPickerCurrent() || pickupPickerBusy) return;
+    if (label.length < 4 || label.length > 150) {
+      setPickupPickerError('Saisissez une adresse ou un quartier précis.');
+      return;
+    }
+    const generation = ++pickupPickerGeneration.current;
+    const isCurrent = () => pickupPickerCurrent() && pickupPickerGeneration.current === generation;
+    setPickupPickerBusy(true);
+    setPickupPickerError('');
+    setDraftPickup(null);
+    Keyboard.dismiss();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const query = /abidjan|côte d.ivoire|cote d.ivoire/i.test(label) ? label : label + ", Abidjan, Côte d'Ivoire";
+      const results = await Promise.race([
+        Location.geocodeAsync(query),
+        new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('DELAI')), 12000); }),
+      ]);
+      if (!isCurrent()) return;
+      const first = results[0];
+      if (!first || !pickupAllowed(first)) {
+        setPickupPickerError('Adresse introuvable dans votre zone. Essayez une rue ou choisissez sur la carte.');
+        return;
+      }
+      choosePickupPoint({latitude: first.latitude, longitude: first.longitude}, label);
+    } catch {
+      if (isCurrent()) setPickupPickerError('Recherche indisponible. Vous pouvez choisir directement sur la carte.');
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+      if (isCurrent()) setPickupPickerBusy(false);
+    }
+  };
+
+  const confirmPickupPoint = () => {
+    if (!pickupPickerCurrent() || pickupPickerBusy || !draftPickup || !pickupAllowed(draftPickup) || !draftPickupLabel) return;
+    manualPickupRef.current = true;
+    setPickupCoords(draftPickup);
+    setPickup(draftPickupLabel);
+    // Invalider les anciennes recherches et conserver une destination déjà résolue si valide.
+    destinationGenerationRef.current++;
+    destinationLookupRef.current = null;
+    if (destCoords && directDistanceKm(draftPickup, destCoords) > 120) {
+      setDestCoords(null);
+      setDestinationFeedback('Destination trop éloignée du nouveau départ.');
+    }
+    if (pickupCoords?.latitude !== draftPickup.latitude || pickupCoords?.longitude !== draftPickup.longitude) {
+      routeGenerationRef.current++;
+      setRoadRoute(null);
+      setRouteStatus('idle');
+      setRouteError(null);
+    }
+    mapRef.current?.animateToRegion({ ...draftPickup, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 400);
+    closePickupPicker();
+  };
 
   const commander = async () => {
 
-    if (submittingRef.current || checkingCourse || restoreError || stateRef.current !== 'saisie') return;
+    if (submittingRef.current || pickupPickerOwner.current || checkingCourse || restoreError || restoredCourse || stateRef.current !== 'saisie') return;
 
     Keyboard.dismiss();
 
@@ -823,35 +1068,35 @@ export default function TricyclePremium() {
 
     }
 
-    if (!dest.trim() || !destCoords) {
-
-      Alert.alert('Destination nécessaire', 'Indiquez une destination valide et attendez sa géolocalisation.');
-
-      destRef.current?.focus();
-
+    const owner = passengerId;
+    if (!owner || !currentPassenger(owner)) {
+      Alert.alert('Connexion requise', 'Connectez-vous avec un compte passager.');
       return;
-
+    }
+    const requestedLabel = destinationTextRef.current.trim();
+    if (requestedLabel.length < 4) {
+      setDestinationFeedback('Indiquez un quartier ou une adresse précise.');
+      destRef.current?.focus();
+      return;
     }
 
     submittingRef.current = true;
-
-    stateRef.current = 'recherche';
-
-    setState('recherche');
-
-    setPos(null);
-
-    setDriverInfo(null);
-
-    setRideId(null);
-
-    rideIdRef.current = null;
-
-    clearRideListeners();
-
-    const owner = passengerId;
+    setValidatingDestination(true);
     try {
-      if (!owner || !currentPassenger(owner)) throw new Error('Connexion passager requise.');
+      const resolvedDestination = await previewDestination();
+      if (!currentPassenger(owner) || destinationTextRef.current.trim() !== requestedLabel) return;
+      if (!resolvedDestination) {
+        destRef.current?.focus();
+        return;
+      }
+      setValidatingDestination(false);
+      stateRef.current = 'recherche';
+      setState('recherche');
+      setPos(null);
+      setDriverInfo(null);
+      setRideId(null);
+      rideIdRef.current = null;
+      clearRideListeners();
       const courses = await courseService.getUserCourses();
       if (!currentPassenger(owner)) return;
       const active = courses.filter(c => c.userId === owner && ['EN_ATTENTE', 'ACCEPTEE', 'EN_COURS'].includes(c.statut));
@@ -859,13 +1104,16 @@ export default function TricyclePremium() {
       const course = active[0] ?? await courseService.createCourse({
         departLatitude: pickupCoords.latitude, departLongitude: pickupCoords.longitude,
         departAdresse: pickup.trim() || 'Position GPS',
-        destinationLatitude: destCoords.latitude, destinationLongitude: destCoords.longitude,
-        destinationAdresse: dest.trim(),
+        destinationLatitude: resolvedDestination.latitude, destinationLongitude: resolvedDestination.longitude,
+        destinationAdresse: requestedLabel,
         ...(fixedPricingEnabled ? { baggageSize } : {}),
       });
       if (!currentPassenger(owner)) return;
-      if (!course.id || course.userId !== owner) throw new Error('Réponse de course invalide.');
+      if (!course.id || course.userId !== owner || !['EN_ATTENTE','ACCEPTEE','EN_COURS'].includes(course.statut)) throw new Error('Réponse de course invalide.');
+      setActiveCourseSnapshot({ owner, epoch: sessionEpoch, course });
       resetRideView();
+      setBaggageSize('AUCUN');
+      setDraftBaggageSize('AUCUN');
       router.push({ pathname: '/suivi-tricycle/[id]', params: { id: course.id } });
     } catch {
       if (owner && currentPassenger(owner)) {
@@ -875,6 +1123,7 @@ export default function TricyclePremium() {
       }
     } finally {
       submittingRef.current = false;
+      if (mountedRef.current) setValidatingDestination(false);
     }
   };
 
@@ -966,9 +1215,31 @@ export default function TricyclePremium() {
     <Text>{checkingCourse ? 'Vérification de vos courses...' : 'Impossible de vérifier vos courses. Aucune nouvelle commande autorisée.'}</Text>
     {restoreError && <TouchableOpacity onPress={() => setRestoreAttempt(v => v + 1)}><Text style={{ color: '#E95320', padding: 16 }}>Réessayer</Text></TouchableOpacity>}
   </View>;
+  if (restoredCourse) {
+    const statusLabel = restoredCourse.statut === 'EN_ATTENTE' ? 'Recherche du conducteur' :
+      restoredCourse.statut === 'ACCEPTEE' ? 'Votre conducteur arrive' : 'Trajet en cours';
+    return <SafeAreaView style={s.resumeContainer}>
+      <View style={s.resumeCard}>
+        <View style={s.resumeIcon}><Ionicons name="navigate-outline" size={30} color="#E95320"/></View>
+        <Text style={s.resumeTitle}>Votre course est active</Text>
+        <Text style={s.resumeStatus}>{statusLabel}</Text>
+        <View style={s.resumeAddresses}>
+          <Text style={s.resumeLabel}>Départ</Text>
+          <Text style={s.resumeAddress}>{restoredCourse.departAdresse.replace(/^MESSAY-STAGING-TRICYCLE-TEST:\s*/i, '')}</Text>
+          <View style={s.resumeDivider}/>
+          <Text style={s.resumeLabel}>Destination</Text>
+          <Text style={s.resumeAddress}>{restoredCourse.destinationAdresse}</Text>
+        </View>
+        <TouchableOpacity accessibilityRole="button" style={s.resumeButton}
+          onPress={() => { if (passengerId && currentPassenger(passengerId)) router.navigate({pathname:'/suivi-tricycle/[id]',params:{id:restoredCourse.id}}); }}>
+          <Text style={s.resumeButtonText}>Reprendre le suivi</Text><Ionicons name="arrow-forward" size={20} color="#fff"/>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={() => setRestoreAttempt(v => v + 1)} style={s.resumeSecondary}><Text style={s.resumeLink}>Actualiser le statut</Text></TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.navigate('/(tabs)/home')} style={s.resumeSecondary}><Text style={s.resumeLink}>Retour à l’accueil</Text></TouchableOpacity>
+      </View>
+    </SafeAreaView>;
+  }
   return (
-
-    <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
 
       <View style={s.container}>
 
@@ -981,6 +1252,8 @@ export default function TricyclePremium() {
           style={StyleSheet.absoluteFill}
 
           provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+
+          onPress={() => Keyboard.dismiss()}
 
           mapType="standard"
 
@@ -1160,11 +1433,21 @@ export default function TricyclePremium() {
 
         )}
 
-        <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'ios'? 'padding' : 'height'} keyboardVerticalOffset={90} style={s.kb}>
+        <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'ios'? 'padding' : 'height'} keyboardVerticalOffset={0} style={s.kb}>
 
-          <Animated.View style={[s.bottom, state === 'accepte' && s.bottomRaised, { opacity: cardFade, transform: [{ translateY: slideUp }] }]}>
+          <View style={[s.bottom, state === 'accepte' && s.bottomRaised, { height: panelHeight }, keyboardVisible && s.bottomTyping]}>
 
             <BlurView intensity={10} tint="light" style={[s.card, state === 'accepte' && s.cardCompact]}>
+              <ScrollView
+                ref={panelScrollRef}
+                style={s.panelScroll}
+                contentContainerStyle={s.panelContent}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="none"
+                nestedScrollEnabled
+                showsVerticalScrollIndicator
+                bounces={false}
+              >
 
               {state === 'saisie' && (
 
@@ -1174,9 +1457,9 @@ export default function TricyclePremium() {
 
                     {[{ id: 'course', icon: 'account', label: 'Passager' }, { id: 'colis', icon: 'cube', label: 'Colis' }].map(t => (
 
-                      <TouchableOpacity key={t.id} onPress={() => {
-                      setService(t.id as ServiceType);
-                    }} style={[s.tab, service === t.id && s.tabOn]} activeOpacity={0.7}>
+                      <TouchableOpacity key={t.id} onPress={() => chooseService(t.id as ServiceType)}
+                        accessibilityRole="tab" accessibilityState={{ selected: service === t.id }}
+                        style={[s.tab, service === t.id && s.tabOn]} activeOpacity={0.7}>
 
                         <MaterialCommunityIcons name={t.icon as any} size={18} color={service === t.id? '#F97316' : '#64748B'} />
 
@@ -1188,7 +1471,7 @@ export default function TricyclePremium() {
 
                   </View>
 
-                  {service === 'colis' && (
+                  {service === 'colis' && !fixedPricingEnabled && (
 
                     <View style={s.sizes}>
 
@@ -1206,13 +1489,41 @@ export default function TricyclePremium() {
 
                   )}
 
-                  <View style={s.inputs}>
+                  {choosingBaggage && (
+                    <View style={s.sizes}>
+                      {([
+                        ['PETIT', 'Petit colis'],
+                        ['MOYEN', 'Moyen'],
+                        ['GRAND', 'Grand'],
+                      ] as const).map(([category, label]) => {
+                        const selected = draftBaggageSize === category;
+                        return (
+                          <TouchableOpacity
+                            key={category}
+                            onPress={() => setDraftBaggageSize(previous => previous === category ? 'AUCUN' : category)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            style={[s.size, selected && s.sizeOn]}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={[s.sizeTxt, selected && s.sizeTxtOn]}>{label}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+
+                  <View style={s.inputs} onLayout={event => { inputsOffset.current = event.nativeEvent.layout.y; }}>
 
                     <View style={s.inpRow}>
 
                       <View style={s.dot} />
 
-                      <TextInput style={s.inp} placeholder="Activez votre position" placeholderTextColor="#94A3B8" value={pickupCoords ? pickup : ''} editable={false} />
+                      <Text numberOfLines={1} style={[s.pickupLabel, {color: pickupCoords ? '#182338' : '#94A3B8'}]}>{pickupCoords ? pickup : 'Activez votre position'}</Text>
+                      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Modifier le point de départ" disabled={!pickupCoords || !userLocation || validatingDestination} onPress={openPickupPicker} style={s.pickupEdit}>
+                        <Ionicons name="pencil-outline" size={15} color="#E95320"/>
+                        <Text style={s.pickupEditText}>Modifier</Text>
+                      </TouchableOpacity>
 
                     </View>
 
@@ -1222,11 +1533,15 @@ export default function TricyclePremium() {
 
                       <Ionicons name="location" size={16} color="#FF6B35" />
 
-                      <TextInput ref={destRef} style={s.inp} placeholder="Où allez-vous?" placeholderTextColor="#94A3B8" value={dest} onChangeText={(v) => { setDest(v); setDestCoords(null); }} onEndEditing={() => { void previewDestination(); }} returnKeyType="done" onSubmitEditing={() => { void previewDestination(); }} />
+                      <TextInput ref={destRef} style={s.inp} placeholder="Où allez-vous?" placeholderTextColor="#94A3B8" value={dest} editable={!validatingDestination} onChangeText={changeDestination} onEndEditing={() => { void previewDestination(); }} returnKeyType="done" onSubmitEditing={() => { void previewDestination(); }} />
 
                     </View>
 
                   </View>
+
+                  {destinationFeedback && (
+                    <Text accessibilityLiveRegion="polite" style={s.destinationFeedback}>{destinationFeedback}</Text>
+                  )}
 
                   <View style={s.payWrap}>
 
@@ -1278,57 +1593,12 @@ export default function TricyclePremium() {
 
                   )}
 
-                  {fixedPricingEnabled && service !== 'colis' && (
-          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#F1E4DE' }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: '#1F2937', marginBottom: 10 }}>Voyagez-vous avec un bagage ?</Text>
-            {([
-              ['AUCUN', 'Sans bagage'],
-              ['PETIT', 'Petit bagage'],
-              ['MOYEN', 'Bagage moyen'],
-              ['GRAND', 'Grand bagage'],
-            ] as const).map(([category, label]) => {
-              const selected = baggageSize === category;
-              return (
-                <TouchableOpacity key={category}
-                  disabled={checkingCourse || restoreError}
-                  onPress={() => setBaggageSize(category)}
-                  accessibilityRole="radio" accessibilityState={{ selected }}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: selected ? '#E95320' : '#E5E7EB', backgroundColor: selected ? '#FFF4EE' : '#FFFFFF', marginBottom: 7 }}>
-                  <Text style={{ color: selected ? '#E95320' : '#334155', fontWeight: selected ? '700' : '500' }}>{label}</Text>
-                  <Text style={{ color: '#475569', fontWeight: '600' }}>+{BAGGAGE_SUPPLEMENTS[category]} F</Text>
-                </TouchableOpacity>
-              );
-            })}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
-              <Text style={{ color: '#64748B' }}>Transport</Text>
-              <Text style={{ color: '#334155' }}>{TRICYCLE_BASE_PRICE} FCFA</Text>
-            </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
-              <Text style={{ color: '#64748B' }}>Supplément bagage</Text>
-              <Text style={{ color: '#334155' }}>{BAGGAGE_SUPPLEMENTS[baggageSize]} FCFA</Text>
-            </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: '#F1E4DE', paddingTop: 12, marginTop: 12 }}>
-              <Text style={{ fontWeight: '700', color: '#1F2937' }}>Total estimé</Text>
-              <Text style={{ fontSize: 22, fontWeight: '800', color: '#E95320' }}>{prix} FCFA</Text>
-            </View>
-            <Text style={{ fontSize: 11, color: '#64748B', marginTop: 6 }}>Tarif fixe, indépendant de la distance.</Text>
-          </View>
-        )}
-        <TouchableOpacity onPress={restoreError ? () => setRestoreAttempt(v => v + 1) : commander} disabled={checkingCourse} activeOpacity={0.9}>
-
-                    <LinearGradient colors={['#FF6B35', '#FF8E53', '#ea580c']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.cta}>
-
-                      <Animated.View style={[s.shine, { transform: [{ translateX: shineX }] }]} />
-
-                      <Text style={s.ctaTxt}>
-          {restoreError ? 'Vérifier mes courses' : fixedPricingEnabled && service !== 'colis' ? `Commander - ${prix} FCFA` : 'Commander'}
-        </Text>
-
-                      <Ionicons name="arrow-forward" size={20} color="#fff" />
-
-                    </LinearGradient>
-
-                  </TouchableOpacity>
+                  {choosingBaggage && (
+                    <Text style={s.baggageNote}>Bagage du passager. Envoi seul indisponible.</Text>
+                  )}
+                  {fixedPricingEnabled && service === 'course' && baggageSize !== 'AUCUN' && (
+                    <Text style={s.baggageNote}>Bagage ajouté au trajet</Text>
+                  )}
 
                 </>
 
@@ -1440,33 +1710,125 @@ export default function TricyclePremium() {
 
               )}
 
+              </ScrollView>
+              {state === 'saisie' && (
+                <View style={s.panelFooter}>
+                  <TouchableOpacity
+                    onPress={choosingBaggage ? applyBaggage : restoreError ? () => setRestoreAttempt(v => v + 1) : commander}
+                    disabled={checkingCourse || validatingDestination}
+                    activeOpacity={0.9}
+                    accessibilityRole="button"
+                  >
+                    <LinearGradient colors={['#FF6B35', '#FF8E53', '#ea580c']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.cta}>
+                      <Animated.View style={[s.shine, { transform: [{ translateX: shineX }] }]} />
+                      <Text style={s.ctaTxt}>
+                        {validatingDestination ? 'Recherche de la destination…' : restoreError ? 'Vérifier mes courses' : choosingBaggage ? `Appliquer au trajet - ${draftPrice} FCFA` : fixedPricingEnabled && service === 'course' ? `Commander - ${prix} FCFA` : 'Commander'}
+                      </Text>
+                      <Ionicons name="arrow-forward" size={20} color="#fff" />
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </View>
+              )}
             </BlurView>
 
-          </Animated.View>
+          </View>
 
         </KeyboardAvoidingView>
-
+        <Modal visible={pickupPickerOpen} animationType="slide" onRequestClose={closePickupPicker}>
+          <SafeAreaView style={s.pickupModal}>
+            <View style={s.pickupHeader}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Fermer" onPress={closePickupPicker} style={s.pickupBack}>
+                <Ionicons name="arrow-back" size={24} color="#182338"/>
+              </TouchableOpacity>
+              <Text style={s.pickupTitle}>Point de départ</Text>
+            </View>
+            <View style={s.pickupSearchBox}>
+              <View style={s.pickupSearchRow}>
+                <TextInput value={pickupQuery} onChangeText={changePickupQuery} placeholder="Quartier, rue ou lieu" placeholderTextColor="#64748B" style={s.pickupSearchInput} maxLength={150} returnKeyType="search" onSubmitEditing={() => void searchPickupAddress()}/>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Rechercher le départ" disabled={pickupPickerBusy || pickupQuery.trim().length < 4} onPress={() => void searchPickupAddress()} style={s.pickupSearchAction}>
+                  {pickupPickerBusy ? <ActivityIndicator color="#fff"/> : <Ionicons name="search" size={21} color="#fff"/>}
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity accessibilityRole="button" style={s.pickupGps} disabled={!userLocation} onPress={() => { if (userLocation) {Keyboard.dismiss(); setPickupQuery(''); choosePickupPoint(userLocation, 'Ma position GPS'); } }}>
+                <Ionicons name="locate" size={18} color="#E95320"/><Text style={s.pickupEditText}>Utiliser ma position GPS</Text>
+              </TouchableOpacity>
+              <Text style={s.pickupHint}>Touchez la carte pour ajuster précisément le départ.</Text>
+              {!!pickupPickerError && <Text accessibilityLiveRegion="polite" style={s.destinationFeedback}>{pickupPickerError}</Text>}
+            </View>
+            <View style={s.pickupMap}>
+              <MapView ref={pickupPickerMap} style={StyleSheet.absoluteFill} provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+                initialRegion={{ ...(pickupCoords ?? ABIDJAN), latitudeDelta: 0.025, longitudeDelta: 0.025 }} userInterfaceStyle="light"
+                onPress={event => chooseOnPickupMap(event.nativeEvent.coordinate)} showsUserLocation={Boolean(userLocation)}>
+                {draftPickup && <Marker coordinate={draftPickup} pinColor="#F15B29" title="Départ choisi"/>}
+              </MapView>
+            </View>
+            <View style={s.pickupFooter}>
+              <Text style={s.pickupHint}>Départ sélectionné</Text>
+              <Text numberOfLines={2} style={s.pickupSelected}>{draftPickup ? draftPickupLabel : 'Choisissez un point sur la carte'}</Text>
+              <TouchableOpacity accessibilityRole="button" disabled={!draftPickup || pickupPickerBusy} onPress={confirmPickupPoint} style={[s.pickupConfirm, (!draftPickup || pickupPickerBusy) && {opacity:0.5}]}>
+                <Text style={s.pickupConfirmText}>Confirmer le départ</Text><Ionicons name="checkmark-circle-outline" color="#fff" size={20}/>
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
+        </Modal>
       </View>
-
-    </TouchableWithoutFeedback>
 
   );
 
 }
 
 const s = StyleSheet.create({
+  resumeContainer:{flex:1,justifyContent:'center',paddingHorizontal:20,paddingBottom:90,backgroundColor:'#F4F6F9'},
+  resumeCard:{backgroundColor:'#fff',borderRadius:24,padding:20,gap:12,borderWidth:1,borderColor:'#E7ECF1'},
+  resumeIcon:{width:58,height:58,borderRadius:20,backgroundColor:'#FFF0E8',alignItems:'center',justifyContent:'center'},
+  resumeTitle:{fontSize:23,fontWeight:'800',color:'#182338'},
+  resumeStatus:{fontSize:15,fontWeight:'600',color:'#E95320'},
+  resumeAddresses:{borderWidth:1,borderColor:'#E2E8F0',borderRadius:14,padding:13,gap:5},
+  resumeLabel:{fontSize:12,color:'#64748B',fontWeight:'600'},
+  resumeAddress:{fontSize:16,fontWeight:'700',color:'#182338'},
+  resumeDivider:{height:1,backgroundColor:'#E2E8F0',marginVertical:5},
+  resumeButton:{minHeight:52,borderRadius:15,backgroundColor:'#F15B29',flexDirection:'row',alignItems:'center',justifyContent:'center',gap:9},
+  resumeButtonText:{color:'#fff',fontSize:16,fontWeight:'800'},
+  resumeSecondary:{minHeight:38,alignItems:'center',justifyContent:'center'},
+  resumeLink:{color:'#64748B',fontWeight:'700',fontSize:14},
+  pickupLabel:{flex:1,fontSize:15,fontWeight:'600'},
+  pickupEdit:{flexDirection:'row',alignItems:'center',gap:4,paddingVertical:8,paddingHorizontal:5},
+  pickupEditText:{color:'#E95320',fontSize:13,fontWeight:'700'},
+  pickupModal:{flex:1,backgroundColor:'#fff'},
+  pickupHeader:{flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:18,paddingVertical:12},
+  pickupBack:{width:42,height:42,borderRadius:21,backgroundColor:'#F1F5F9',alignItems:'center',justifyContent:'center'},
+  pickupTitle:{fontSize:23,fontWeight:'800',color:'#182338'},
+  pickupSearchBox:{paddingHorizontal:18,paddingBottom:12,gap:10},
+  pickupSearchRow:{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:'#F8FAFC',borderRadius:15,borderWidth:1,borderColor:'#E2E8F0',padding:6},
+  pickupSearchInput:{flex:1,minHeight:42,fontSize:16,color:'#182338',paddingHorizontal:9},
+  pickupSearchAction:{width:44,height:44,borderRadius:12,backgroundColor:'#F15B29',alignItems:'center',justifyContent:'center'},
+  pickupGps:{flexDirection:'row',alignItems:'center',gap:7,paddingVertical:6},
+  pickupHint:{fontSize:13,color:'#64748B'},
+  pickupMap:{flex:1,minHeight:120,backgroundColor:'#EDF2ED'},
+  pickupFooter:{padding:18,gap:8,backgroundColor:'#fff'},
+  pickupSelected:{fontSize:17,fontWeight:'700',color:'#182338'},
+  pickupConfirm:{minHeight:52,borderRadius:15,backgroundColor:'#F15B29',flexDirection:'row',justifyContent:'center',alignItems:'center',gap:8},
+  pickupConfirmText:{fontSize:16,color:'#fff',fontWeight:'800'},
 
   container: { flex: 1, backgroundColor: '#F1F6FA' },
 
-  kb: { flex: 1, justifyContent: 'flex-end' },
+  kb: { flex: 1, justifyContent: 'flex-end', zIndex: 20 },
 
-  bottom: { marginHorizontal: 16, marginBottom: Platform.OS === 'ios' ? 100 : 90, shadowColor: '#334155', shadowOpacity: 0.12, shadowRadius: 25, shadowOffset: { width: 0, height: 10 }, elevation: 15 },
+  bottom: { flexShrink: 1, minHeight: 0, alignSelf: 'stretch', marginHorizontal: 16, marginBottom: Platform.OS === 'ios' ? 100 : 90, shadowColor: '#334155', shadowOpacity: 0.12, shadowRadius: 25, shadowOffset: { width: 0, height: 10 }, elevation: 15 },
 
   bottomRaised: { marginBottom: Platform.OS === 'ios'? 140 : 130 },
 
-  card: { borderRadius: 28, padding: 18, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: 'rgba(255,255,255,0.98)', overflow: 'hidden' },
+  bottomTyping: { marginBottom: 8 },
+
+  card: { flex: 1, minHeight: 0, borderRadius: 28, padding: 18, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: 'rgba(255,255,255,0.98)', overflow: 'hidden' },
 
   cardCompact: { padding: 16, borderRadius: 24 },
+
+  panelScroll: { flex: 1, minHeight: 0 },
+  panelContent: { paddingBottom: 2 },
+  panelFooter: { flexShrink: 0, paddingTop: 10 },
+  baggageNote: { fontSize: 12, color: '#64748B', marginTop: 6 },
+  destinationFeedback: { fontSize: 12, color: '#475569', marginBottom: 8 },
 
   tabs: { flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 14, padding: 4, marginBottom: 12 },
 
@@ -1516,7 +1878,7 @@ const s = StyleSheet.create({
 
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 16, borderRadius: 16, gap: 8, overflow: 'hidden' },
 
-  ctaTxt: { color: 'white', fontSize: 16, fontWeight: '900', letterSpacing: 0.3 },
+  ctaTxt: { flexShrink: 1, textAlign: 'center', color: 'white', fontSize: 16, fontWeight: '900', letterSpacing: 0.3 },
 
   shine: { position: 'absolute', left: 0, top: 0, width: 40, height: '100%', backgroundColor: 'rgba(255,255,255,0.28)', transform: [{ skewX: '-20deg' }] },
 

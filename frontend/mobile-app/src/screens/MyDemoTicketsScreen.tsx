@@ -127,10 +127,10 @@ function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) 
         </Pressable>
 
         <Text style={styles.headerTitle}>
-          Mes tickets
+          Mes billets
         </Text>
 
-        <Text style={styles.demoLabel}>DEMO</Text>
+        <Text style={styles.demoLabel}>Mode test</Text>
       </View>
 
       <ScrollView
@@ -144,17 +144,31 @@ function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) 
         }
       >
         <View style={styles.warning}>
-          <Text style={styles.warningText}>
-            BILLETS TEST - NON VALABLES POUR VOYAGER
-          </Text>
+          <Ionicons
+            name="information-circle-outline"
+            size={26}
+            color="#9A3412"
+          />
+          <View style={styles.warningContent}>
+            <Text style={styles.warningTitle}>
+              Mode test — MESSAY
+            </Text>
+            <Text style={styles.warningDescription}>
+              Billets non valables pour voyager.
+              Aucun paiement réel.
+            </Text>
+          </View>
         </View>
 
         <Text style={styles.title}>
-          Mes billets interurbains
+          Mes voyages
         </Text>
 
         <Text style={styles.description}>
-          {visibleTickets.length} billet(s) de demonstration
+          {visibleTickets.length}{' '}
+          {visibleTickets.length === 1
+            ? 'billet électronique'
+            : 'billets électroniques'}
         </Text>
 
         {loading && (
@@ -170,7 +184,7 @@ function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) 
               onPress={() => void load()}
             >
               <Text style={styles.buttonText}>
-                Reessayer
+                Réessayer
               </Text>
             </Pressable>
           </View>
@@ -185,7 +199,7 @@ function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) 
             />
 
             <Text style={styles.ticketTitle}>
-              Aucun billet DEMO
+              Aucun billet disponible
             </Text>
 
             <Pressable
@@ -201,39 +215,80 @@ function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) 
 
         {visibleTickets.map(ticket => (
           <View key={ticket.id} style={styles.card}>
-            <Text style={styles.ticketTitle}>
-              Billet interurbain TEST
+            <View style={styles.ticketHeader}>
+              <View style={styles.busIcon}>
+                <Ionicons
+                  name="bus-outline"
+                  size={28}
+                  color={ORANGE}
+                />
+              </View>
+
+              <View style={styles.ticketHeading}>
+                <Text style={styles.ticketTitle}>
+                  Billet interurbain
+                </Text>
+
+                <Text style={styles.dateText}>
+                  Émis le : {
+                    Number.isFinite(Date.parse(ticket.cree_le))
+                      ? new Date(ticket.cree_le)
+                          .toLocaleDateString('fr-FR')
+                      : 'Date non renseignée'
+                  }
+                </Text>
+              </View>
+
+              <View style={styles.statusBadge}>
+                <Text style={styles.statusText}>
+                  Confirmé
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.separator} />
+
+            <Text style={styles.label}>PASSAGER</Text>
+
+            <Text style={styles.passengerName}>
+              {ticket.passager_nom}
             </Text>
 
-            <Text style={styles.description}>
-              Passager : {ticket.passager_nom}
-            </Text>
+            <View style={styles.priceRow}>
+              <View style={styles.priceColumn}>
+                <Text style={styles.description}>
+                  Tarif indicatif
+                </Text>
 
-            <Text style={styles.description}>
-              Emis le : {
-                Number.isFinite(Date.parse(ticket.cree_le))
-                  ? new Date(ticket.cree_le)
-                      .toLocaleDateString('fr-FR')
-                  : 'Date non renseignee'
-              }
-            </Text>
+                <Text style={styles.price}>
+                  {ticket.montant_indicatif_xof.toLocaleString('fr-FR')}
+                  {' FCFA'}
+                </Text>
+              </View>
 
-            <Text style={styles.price}>
-              {ticket.montant_indicatif_xof.toLocaleString('fr-FR')}
-              {' FCFA'}
-            </Text>
+              <View style={styles.debitColumn}>
+                <Text style={styles.description}>
+                  Débit réel
+                </Text>
 
-            <Text style={styles.description}>
-              Tarif indicatif - montant debite : 0 FCFA
-            </Text>
+                <Text style={styles.zeroDebit}>
+                  0 FCFA
+                </Text>
+              </View>
+            </View>
 
-            <Text style={styles.seat}>
-              Siege en attente d'attribution
-            </Text>
+            <View style={styles.seatBox}>
+              <Ionicons
+                name="time-outline"
+                size={19}
+                color="#64748B"
+              />
+              <Text style={styles.seat}>
+                Siège en attente d’attribution
+              </Text>
+            </View>
 
-            <Text style={styles.reference}>
-              Reference : {ticket.id}
-            </Text>
+            <View style={styles.separator} />
 
             <Pressable
               style={styles.button}
@@ -241,11 +296,19 @@ function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) 
                 selected === ticket.id ? null : ticket.id
               )}
             >
-              <Text style={styles.buttonText}>
-                {selected === ticket.id
-                  ? 'Masquer le QR Code'
-                  : 'Afficher mon QR Code'}
-              </Text>
+              <View style={styles.buttonRow}>
+                <Ionicons
+                  name="qr-code-outline"
+                  size={21}
+                  color="#FFFFFF"
+                />
+
+                <Text style={styles.buttonText}>
+                  {selected === ticket.id
+                    ? 'Masquer mon billet'
+                    : 'Voir mon billet'}
+                </Text>
+              </View>
             </Pressable>
 
             {selected === ticket.id && (
@@ -259,11 +322,15 @@ function DemoTicketsSession({ epoch, owner }: { epoch: number; owner: string }) 
                 />
 
                 <Text style={styles.warningText}>
-                  QR CODE TEST
+                  BILLET DE TEST
                 </Text>
 
                 <Text style={styles.description}>
-                  Non valable pour embarquement.
+                  Non valable pour voyager.
+                </Text>
+
+                <Text selectable style={styles.reference}>
+                  Référence : {ticket.id}
                 </Text>
               </View>
             )}
@@ -298,8 +365,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   content: {
-    padding: 20,
+    padding: 16,
+    paddingBottom: 32,
     gap: 16,
+    backgroundColor: '#F8FAFC',
   },
   title: {
     fontSize: 24,
@@ -312,9 +381,103 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   warning: {
-    padding: 14,
-    borderRadius: 12,
+    padding: 15,
+    borderRadius: 14,
     backgroundColor: '#FFF3E8',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  warningContent: {
+    flex: 1,
+    gap: 4,
+  },
+  warningTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#9A3412',
+  },
+  warningDescription: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#9A3412',
+  },
+  ticketHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  busIcon: {
+    backgroundColor: '#FFF3E8',
+    padding: 12,
+    borderRadius: 14,
+  },
+  ticketHeading: {
+    flex: 1,
+    gap: 4,
+  },
+  dateText: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  statusBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  statusText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#166534',
+  },
+  separator: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 3,
+  },
+  label: {
+    fontSize: 11,
+    letterSpacing: 1,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  passengerName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#17243E',
+  },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  priceColumn: {
+    flex: 1,
+    gap: 4,
+  },
+  debitColumn: {
+    gap: 4,
+    alignItems: 'flex-end',
+  },
+  zeroDebit: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  seatBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
   },
   warningText: {
     color: '#9A3412',
@@ -331,7 +494,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   ticketTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '800',
     color: '#17243E',
   },
@@ -341,7 +504,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   seat: {
-    fontWeight: '700',
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
     color: '#17243E',
   },
   reference: {

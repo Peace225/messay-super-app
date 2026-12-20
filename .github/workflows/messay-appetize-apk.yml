@@ -241,3 +241,5 @@ jobs:
           path: MESSAY-STAGING-APPETIZE.apk
           retention-days: 7
           if-no-files-found: error
+
+# Trigger staging APK: 2026-12-20T02:53:08Z

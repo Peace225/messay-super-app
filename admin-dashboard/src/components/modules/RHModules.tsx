@@ -6,7 +6,17 @@ import {
 } from 'lucide-react';
 import { io } from 'socket.io-client';
 
-const socket = io('http://127.0.0.1:5000');
+const SOCKET_URL = (
+  import.meta.env.VITE_SOCKET_URL?.trim() ||
+  import.meta.env.VITE_API_URL?.trim() ||
+  (import.meta.env.PROD
+    ? 'https://messay-api.onrender.com/api'
+    : 'http://127.0.0.1:5000/api')
+)
+  .replace(/\/api\/?$/, '')
+  .replace(/\/+$/, '');
+
+const socket = io(SOCKET_URL);
 
 export const ChauffeursModule: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
